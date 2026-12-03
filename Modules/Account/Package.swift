@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
 	name: "Account",
-	platforms: [.macOS(.v15), .iOS(.v17)],
+	platforms: [.macOS(.v15), .iOS(.v18)],
 	products: [
 		.library(
 			name: "Account",
@@ -50,7 +50,7 @@ let package = Package(
 		),
 		.testTarget(
 			name: "AccountTests",
-			dependencies: ["Account"],
+			dependencies: ["Account", "SyncDatabase"],
 			resources: [
 				.copy("JSON")
 			],

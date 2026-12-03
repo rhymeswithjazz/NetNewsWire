@@ -11,6 +11,7 @@ import os
 import RSCore
 import RSDatabase
 import RSDatabaseObjC
+import Synchronization
 import Articles
 
 // Article->ArticleStatus is a to-one relationship.
@@ -228,6 +229,7 @@ final class StatusesTable: DatabaseTable, Sendable {
 
 	func removeStatuses(_ articleIDs: Set<String>, _ database: FMDatabase) {
 		deleteRowsWhere(key: DatabaseKey.articleID, equalsAnyValue: Array(articleIDs), in: database)
+		cache.remove(articleIDs)
 	}
 }
 
@@ -325,7 +327,7 @@ private final class StatusCache: Sendable {
 		var dictionary = [String: ArticleStatus]()
 	}
 
-	private let state = OSAllocatedUnfairLock(initialState: State())
+	private let state = Mutex(State())
 
 	func addStatusIfNotCached(_ status: ArticleStatus) {
 		addIfNotCached(Set([status]))
@@ -339,6 +341,14 @@ private final class StatusCache: Sendable {
 				if state.dictionary[articleID] == nil {
 					state.dictionary[articleID] = status
 				}
+			}
+		}
+	}
+
+	func remove(_ articleIDs: Set<String>) {
+		state.withLock { state in
+			for articleID in articleIDs {
+				state.dictionary[articleID] = nil
 			}
 		}
 	}

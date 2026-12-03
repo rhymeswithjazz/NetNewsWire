@@ -54,13 +54,13 @@ enum AddAccountSections: Int, CaseIterable {
 		case .icloud:
 			return [.cloudKit]
 		case .web:
-			if AppDefaults.shared.isDeveloperBuild {
+			if AppDefaults.isDeveloperBuild {
 				return [.bazQux, .feedbin, .feedly, .inoreader, .newsBlur, .theOldReader].filter({ $0.isDeveloperRestricted == false })
 			} else {
 				return [.bazQux, .feedbin, .feedly, .inoreader, .newsBlur, .theOldReader]
 			}
 		case .selfhosted:
-			return [.freshRSS]
+			return [.freshRSS, .miniflux]
 		case .allOrdered:
 			return AddAccountSections.local.sectionContent +
 			AddAccountSections.icloud.sectionContent +
@@ -89,7 +89,7 @@ struct AddAccountsView: View {
 
 			localAccount
 
-			if !AppDefaults.shared.isDeveloperBuild {
+			if !AppDefaults.isDeveloperBuild {
 				icloudAccount
 			}
 
