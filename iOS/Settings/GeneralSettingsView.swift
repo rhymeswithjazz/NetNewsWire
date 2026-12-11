@@ -32,6 +32,12 @@ struct GeneralSettingsView: View {
 				}
 			}
 			.pickerStyle(.menu)
+			Picker(String(localized: "Mark as Read", comment: "Command"), selection: Binding(get: { model.markReadBehavior }, set: { AppDefaults.markReadBehavior = $0 })) {
+				ForEach(MarkReadBehavior.allCases, id: \.self) { markReadBehavior in
+					Text(String(describing: markReadBehavior))
+				}
+			}
+			.pickerStyle(.menu)
 			Toggle(String(localized: "Grayscale Feed Icons", comment: "Grayscale Feed Icons"), isOn: Binding(get: { model.grayscaleIcons }, set: { AppDefaults.grayscaleIcons = $0 }))
 		}
 		.settingsAccentTint()
@@ -45,12 +51,14 @@ struct GeneralSettingsView: View {
 	private(set) var colorPalette = AppDefaults.userInterfaceColorPalette
 	private(set) var unreadCountDisplay = AppDefaults.unreadCountDisplay
 	private(set) var keyboardShortcutStyle = AppDefaults.keyboardShortcutStyle
+	private(set) var markReadBehavior = AppDefaults.markReadBehavior
 	private(set) var grayscaleIcons = AppDefaults.grayscaleIcons
 
 	init() {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleKeyboardShortcutStyleDidChange(_:)), name: .keyboardShortcutStyleDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUserInterfaceColorPaletteDidUpdate(_:)), name: .userInterfaceColorPaletteDidUpdate, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleMarkReadBehaviorDidChange(_:)), name: .markReadBehaviorDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleGrayscaleIconsDidChange(_:)), name: .grayscaleIconsDidChange, object: nil)
 	}
 
@@ -64,6 +72,10 @@ struct GeneralSettingsView: View {
 
 	@objc func handleKeyboardShortcutStyleDidChange(_ notification: Notification) {
 		keyboardShortcutStyle = AppDefaults.keyboardShortcutStyle
+	}
+
+	@objc func handleMarkReadBehaviorDidChange(_ notification: Notification) {
+		markReadBehavior = AppDefaults.markReadBehavior
 	}
 
 	@objc func handleGrayscaleIconsDidChange(_ notification: Notification) {
