@@ -40,7 +40,6 @@ enum AppDefaults {
 		static let timelineShowFullTitles = "timelineShowFullTitles"
 		static let timelineFadeReadArticles = "timelineFadeReadArticles"
 		static let timelineFeedNameAndDateAboveTitle = "timelineFeedNameAndDateAboveTitle"
-		static let timelineShowNextFeedButton = "timelineShowNextFeedButton"
 	}
 
 	/// Registered by both platforms. Each platform’s registerDefaults adds its own.
@@ -301,11 +300,6 @@ enum AppDefaults {
 			UserDefaults.standard.set(newValue, forKey: Key.timelineFeedNameAndDateAboveTitle)
 			NotificationCenter.default.post(name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 		}
-	}
-
-	/// The button after the last article that goes to the next feed or folder with unread articles. Off unless set.
-	static var timelineShowNextFeedButton: Bool {
-		UserDefaults.standard.bool(forKey: Key.timelineShowNextFeedButton)
 	}
 }
 

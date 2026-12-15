@@ -1448,14 +1448,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		selectPrevUnreadArticleInTimeline()
 	}
 
-	/// The feed or folder that Next Unread would select after the current timeline, without selecting it.
-	func nextSidebarItemWithUnreadArticles() -> SidebarItem? {
-		guard let indexPath = indexPathOfNextUnreadFeed() else {
-			return nil
-		}
-		return nodeFor(indexPath)?.representedObject as? SidebarItem
-	}
-
 	func selectNextUnread() {
 
 		// Flush coalesced unread-count updates so folder counts are current.
@@ -1989,10 +1981,12 @@ extension SceneCoordinator: UINavigationControllerDelegate {
 			mainTimelineViewController?.updateArticleSelection(animations: [.scroll, .select, .navigation])
 			activityManager.invalidateReading()
 
-			// Restore any bars hidden by the article controller
+			// Restore any bars hidden by the article controller. Use the sidebar’s navigation
+			// controller: the timeline’s own is nested inside it, and its bar must stay hidden.
 			showStatusBar()
-			navigationController.setNavigationBarHidden(false, animated: true)
-			navigationController.setToolbarHidden(false, animated: true)
+			let collapsedNavigationController = mainFeedCollectionViewController?.navigationController ?? navigationController
+			collapsedNavigationController.setNavigationBarHidden(false, animated: true)
+			collapsedNavigationController.setToolbarHidden(false, animated: true)
 			return
 		}
 	}
