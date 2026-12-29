@@ -14,12 +14,13 @@ import Images
 
 	private static let noText = NSLocalizedString("(No Text)", comment: "No Text")
 	static let fullTitleMaximumNumberOfLines = 12
-	static let fullTitleSummaryOnlyMaximumNumberOfLines = 4
+	static let firstSentenceMaximumNumberOfLines = 2
 
 	let accountID: String
 	let articleID: String
-	let title: String
+	let title: String // The first sentence of the summary when the article has no title
 	let attributedTitle: NSAttributedString
+	let titleIsFirstSentence: Bool
 	let summary: String
 	let dateString: String
 	let feedName: String
@@ -35,23 +36,28 @@ import Images
 	let showThumbnail: Bool // Make space even when thumbnail is nil
 	let thumbnailsDisplay: TimelineThumbnailsDisplay
 	let fadesReadArticles: Bool
-	let feedNameAndDateAboveTitle: Bool
 	let showsFullTitles: Bool
 
 	/// With `showsFullTitles`, the title gets up to `fullTitleMaximumNumberOfLines` lines and there’s no summary.
-	/// An article with no title gets up to `fullTitleSummaryOnlyMaximumNumberOfLines` lines of summary instead.
-	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, thumbnail: UIImage?, showThumbnail: Bool, thumbnailsDisplay: TimelineThumbnailsDisplay, fadesReadArticles: Bool, feedNameAndDateAboveTitle: Bool, showsFullTitles: Bool) {
+	/// When the title is the first sentence of the summary, it gets up to `firstSentenceMaximumNumberOfLines` lines.
+	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, thumbnail: UIImage?, showThumbnail: Bool, thumbnailsDisplay: TimelineThumbnailsDisplay, fadesReadArticles: Bool, showsFullTitles: Bool) {
 
 		self.accountID = article.accountID
 		self.articleID = article.articleID
-		self.title = ArticleStringFormatter.shared.truncatedTitle(article)
-		self.attributedTitle = ArticleStringFormatter.shared.attributedTruncatedTitle(article)
 
-		let truncatedSummary = ArticleStringFormatter.shared.truncatedSummary(article)
-		if self.title.isEmpty && truncatedSummary.isEmpty {
-			self.summary = Self.noText
+		let articleTitle = ArticleStringFormatter.shared.truncatedTitle(article)
+		let (firstSentence, remainder) = articleTitle.isEmpty ? ArticleStringFormatter.shared.summarySplitAfterFirstSentence(article) : ("", "")
+		if firstSentence.isEmpty {
+			self.title = articleTitle
+			self.attributedTitle = ArticleStringFormatter.shared.attributedTruncatedTitle(article)
+			self.titleIsFirstSentence = false
+			self.summary = articleTitle.isEmpty ? Self.noText : ArticleStringFormatter.shared.truncatedSummary(article)
 		} else {
-			self.summary = truncatedSummary
+			self.title = firstSentence
+			// Needs a font for applyingBaseFont to replace.
+			self.attributedTitle = NSAttributedString(string: firstSentence, attributes: [.font: UIFont.systemFont(ofSize: UIFont.systemFontSize)])
+			self.titleIsFirstSentence = true
+			self.summary = remainder
 		}
 
 		self.dateString = ArticleStringFormatter.shared.dateString(article.logicalDatePublished)
@@ -82,7 +88,6 @@ import Images
 		self.showThumbnail = showThumbnail
 		self.thumbnailsDisplay = thumbnailsDisplay
 		self.fadesReadArticles = fadesReadArticles
-		self.feedNameAndDateAboveTitle = feedNameAndDateAboveTitle
 		self.showsFullTitles = showsFullTitles
 	}
 
@@ -91,6 +96,7 @@ import Images
 		self.articleID = ""
 		self.title = ""
 		self.attributedTitle = NSAttributedString()
+		self.titleIsFirstSentence = false
 		self.summary = ""
 		self.dateString = ""
 		self.feedName = ""
@@ -106,7 +112,6 @@ import Images
 		self.showThumbnail = false
 		self.thumbnailsDisplay = .none
 		self.fadesReadArticles = false
-		self.feedNameAndDateAboveTitle = false
 		self.showsFullTitles = false
 	}
 

@@ -17,6 +17,9 @@ final class GeneralPreferencesViewController: NSViewController {
 	@IBOutlet var showUnreadCountsButton: NSButton?
 	@IBOutlet var showUnreadCountDotButton: NSButton?
 	@IBOutlet var hideUnreadCountsButton: NSButton?
+	@IBOutlet var markReadManuallyButton: NSButton?
+	@IBOutlet var markReadOnSelectionButton: NSButton?
+	@IBOutlet var markReadOnSelectionOrScrollButton: NSButton?
 
 	private let keyboardShortcutStylePopup = NSPopUpButton()
 
@@ -56,6 +59,10 @@ final class GeneralPreferencesViewController: NSViewController {
 		updateUnreadCountDisplayButtons()
 	}
 
+	@objc func handleMarkReadBehaviorDidChange(_ notification: Notification) {
+		updateMarkReadBehaviorButtons()
+	}
+
 	// MARK: - Actions
 
 	@IBAction func unreadCountDisplaySettingDidChange(_ sender: NSButton) {
@@ -63,6 +70,13 @@ final class GeneralPreferencesViewController: NSViewController {
 			return
 		}
 		AppDefaults.unreadCountDisplay = unreadCountDisplay
+	}
+
+	@IBAction func markReadBehaviorDidChange(_ sender: NSButton) {
+		guard let markReadBehavior = MarkReadBehavior(rawValue: sender.tag) else {
+			return
+		}
+		AppDefaults.markReadBehavior = markReadBehavior
 	}
 
 	@IBAction func browserPopUpDidChangeValue(_ sender: Any?) {
@@ -89,12 +103,14 @@ private extension GeneralPreferencesViewController {
 	func commonInit() {
 		NotificationCenter.default.addObserver(self, selector: #selector(applicationWillBecomeActive(_:)), name: NSApplication.willBecomeActiveNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleMarkReadBehaviorDidChange(_:)), name: .markReadBehaviorDidChange, object: nil)
 	}
 
 	func updateUI() {
 		updateBrowserPopup()
 		keyboardShortcutStylePopup.selectItem(withTag: AppDefaults.keyboardShortcutStyle.rawValue)
 		updateUnreadCountDisplayButtons()
+		updateMarkReadBehaviorButtons()
 	}
 
 	func addKeyboardShortcutStyleControls() {
@@ -130,6 +146,13 @@ private extension GeneralPreferencesViewController {
 	func updateUnreadCountDisplayButtons() {
 		let selectedTag = AppDefaults.unreadCountDisplay.rawValue
 		for case let button? in [showUnreadCountsButton, showUnreadCountDotButton, hideUnreadCountsButton] {
+			button.state = button.tag == selectedTag ? .on : .off
+		}
+	}
+
+	func updateMarkReadBehaviorButtons() {
+		let selectedTag = AppDefaults.markReadBehavior.rawValue
+		for case let button? in [markReadManuallyButton, markReadOnSelectionButton, markReadOnSelectionOrScrollButton] {
 			button.state = button.tag == selectedTag ? .on : .off
 		}
 	}

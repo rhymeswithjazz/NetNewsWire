@@ -31,7 +31,6 @@ extension AppDefaults.Key {
 	static let foldersShowingReadArticles = "foldersShowingReadArticles"
 	static let selectedSidebarItem = "selectedSidebarItem"
 	static let selectedArticle = "selectedArticle"
-	static let didMigrateLegacyStateRestorationInfo = "didMigrateLegacyStateRestorationInfo"
 	static let splitViewPreferredDisplayMode = "splitViewPreferredDisplayMode"
 	static let timelineWidth = "timelineWidth"
 	static let sidebarWidth = "sidebarWidth"
@@ -221,41 +220,26 @@ extension AppDefaults {
 		}
 	}
 
+	/// Saved by older builds. Read only, for HideReadArticlesMigration.
 	static var smartFeedsHidingReadArticles: Set<String> {
-		get {
-			let smartFeedIDs = UserDefaults.standard.array(forKey: Key.smartFeedsHidingReadArticles) as? [String] ?? []
-			return Set(smartFeedIDs)
-		}
-		set {
-			let array = Array(newValue)
-			UserDefaults.standard.set(array, forKey: Key.smartFeedsHidingReadArticles)
-		}
+		let smartFeedIDs = UserDefaults.standard.array(forKey: Key.smartFeedsHidingReadArticles) as? [String] ?? []
+		return Set(smartFeedIDs)
 	}
 
+	/// Saved by older builds. Read only, for HideReadArticlesMigration.
 	static var feedsHidingReadArticles: [String: Set<String>] { // Account id: Set<feed.feedID>
-		get {
-			guard let d = UserDefaults.standard.dictionary(forKey: Key.feedsHidingReadArticles) as? [String: [String]] else {
-				return [String: Set<String>]()
-			}
-			return d.mapValues { Set($0) }
+		guard let d = UserDefaults.standard.dictionary(forKey: Key.feedsHidingReadArticles) as? [String: [String]] else {
+			return [String: Set<String>]()
 		}
-		set {
-			let d = newValue.mapValues { Array($0) }
-			UserDefaults.standard.set(d, forKey: Key.feedsHidingReadArticles)
-		}
+		return d.mapValues { Set($0) }
 	}
 
+	/// Saved by older builds. Read only, for HideReadArticlesMigration.
 	static var foldersShowingReadArticles: [String: Set<String>] { // Account id: Set<folder.nameForDisplay>
-		get {
-			guard let d = UserDefaults.standard.dictionary(forKey: Key.foldersShowingReadArticles) as? [String: [String]] else {
-				return [String: Set<String>]()
-			}
-			return d.mapValues { Set($0) }
+		guard let d = UserDefaults.standard.dictionary(forKey: Key.foldersShowingReadArticles) as? [String: [String]] else {
+			return [String: Set<String>]()
 		}
-		set {
-			let d = newValue.mapValues { Array($0) }
-			UserDefaults.standard.set(d, forKey: Key.foldersShowingReadArticles)
-		}
+		return d.mapValues { Set($0) }
 	}
 
 	static var selectedSidebarItem: SidebarItemIdentifier? {
@@ -287,15 +271,6 @@ extension AppDefaults {
 				return
 			}
 			UserDefaults.standard.set(newValue.dictionary, forKey: Key.selectedArticle)
-		}
-	}
-
-	static var didMigrateLegacyStateRestorationInfo: Bool {
-		get {
-			UserDefaults.standard.bool(forKey: Key.didMigrateLegacyStateRestorationInfo)
-		}
-		set {
-			UserDefaults.standard.set(newValue, forKey: Key.didMigrateLegacyStateRestorationInfo)
 		}
 	}
 
@@ -363,9 +338,6 @@ struct StateRestorationInfo {
 	let hideReadFeeds: Bool
 	let expandedContainers: Set<ContainerIdentifier>
 	let selectedSidebarItem: SidebarItemIdentifier?
-	let smartFeedsHidingReadArticles: Set<String>
-	let feedsHidingReadArticles: [String: Set<String>]
-	let foldersShowingReadArticles: [String: Set<String>]
 	let selectedArticle: ArticleSpecifier?
 	let articleWindowScrollY: Int
 	let isShowingExtractedArticle: Bool
@@ -373,123 +345,23 @@ struct StateRestorationInfo {
 	init(hideReadFeeds: Bool,
 	     expandedContainers: Set<ContainerIdentifier>,
 	     selectedSidebarItem: SidebarItemIdentifier?,
-	     smartFeedsHidingReadArticles: Set<String>,
-	     feedsHidingReadArticles: [String: Set<String>],
-	     foldersShowingReadArticles: [String: Set<String>],
 	     selectedArticle: ArticleSpecifier?,
 	     articleWindowScrollY: Int,
 	     isShowingExtractedArticle: Bool) {
 		self.hideReadFeeds = hideReadFeeds
 		self.expandedContainers = expandedContainers
 		self.selectedSidebarItem = selectedSidebarItem
-		self.smartFeedsHidingReadArticles = smartFeedsHidingReadArticles
-		self.feedsHidingReadArticles = feedsHidingReadArticles
-		self.foldersShowingReadArticles = foldersShowingReadArticles
 		self.selectedArticle = selectedArticle
 		self.articleWindowScrollY = articleWindowScrollY
 		self.isShowingExtractedArticle = isShowingExtractedArticle
 
-		AppDefaults.logger.debug("AppDefaults: StateRestorationInfo:\nexpandedContainers: \(expandedContainers)\nselectedSidebarItem: \(selectedSidebarItem?.userInfo ?? [String: String]())\nsmartFeedsHidingReadArticles: \(smartFeedsHidingReadArticles)\nfeedsHidingReadArticles: \(feedsHidingReadArticles)\nfoldersShowingReadArticles: \(foldersShowingReadArticles)\nselectedArticle: \(selectedArticle?.dictionary ?? [String: String]())\narticleWindowScrollY: \(articleWindowScrollY)\nisShowingExtractedArticle: \(isShowingExtractedArticle ? "true" : "false")")
+		AppDefaults.logger.debug("AppDefaults: StateRestorationInfo:\nexpandedContainers: \(expandedContainers)\nselectedSidebarItem: \(selectedSidebarItem?.userInfo ?? [String: String]())\nselectedArticle: \(selectedArticle?.dictionary ?? [String: String]())\narticleWindowScrollY: \(articleWindowScrollY)\nisShowingExtractedArticle: \(isShowingExtractedArticle ? "true" : "false")")
 	}
 
 	init() {
 		self.init(hideReadFeeds: AppDefaults.hideReadFeeds,
 				  expandedContainers: AppDefaults.expandedContainers,
 				  selectedSidebarItem: AppDefaults.selectedSidebarItem,
-				  smartFeedsHidingReadArticles: AppDefaults.smartFeedsHidingReadArticles,
-				  feedsHidingReadArticles: AppDefaults.feedsHidingReadArticles,
-				  foldersShowingReadArticles: AppDefaults.foldersShowingReadArticles,
-				  selectedArticle: AppDefaults.selectedArticle,
-				  articleWindowScrollY: AppDefaults.articleWindowScrollY,
-				  isShowingExtractedArticle: AppDefaults.isShowingExtractedArticle)
-	}
-
-	// TODO: Delete for NetNewsWire 7.1.
-	init(legacyState: NSUserActivity?) {
-		if AppDefaults.didMigrateLegacyStateRestorationInfo {
-			self.init()
-			return
-		}
-
-		AppDefaults.didMigrateLegacyStateRestorationInfo = true
-
-		// Extract legacy window state if available
-		guard let windowState = legacyState?.userInfo?[UserInfoKey.windowState] as? [AnyHashable: Any] else {
-			self.init()
-			return
-		}
-
-		let hideReadFeeds: Bool
-		if let legacyValue = windowState[UserInfoKey.readFeedsFilterState] as? Bool {
-			hideReadFeeds = legacyValue
-		} else {
-			hideReadFeeds = AppDefaults.hideReadFeeds
-		}
-
-		let expandedContainers: Set<ContainerIdentifier>
-		if let legacyState = windowState[UserInfoKey.containerExpandedWindowState] as? [[AnyHashable: AnyHashable]] {
-			let convertedState = legacyState.compactMap { dict -> [String: String]? in
-				var stringDict = [String: String]()
-				for (key, value) in dict {
-					if let keyString = key as? String, let valueString = value as? String {
-						stringDict[keyString] = valueString
-					}
-				}
-				return stringDict.isEmpty ? nil : stringDict
-			}
-			let containerIdentifiers = convertedState.compactMap { ContainerIdentifier(userInfo: $0) }
-			expandedContainers = Set(containerIdentifiers)
-		} else {
-			expandedContainers = AppDefaults.expandedContainers
-		}
-
-		let sidebarItemsHidingReadArticles: Set<SidebarItemIdentifier>
-		if let legacyState = windowState[UserInfoKey.readArticlesFilterState] as? [[AnyHashable: AnyHashable]: Bool] {
-			let enabledFeeds = legacyState.filter { $0.value == true }
-			let convertedState = enabledFeeds.keys.compactMap { key -> [String: String]? in
-				var stringDict = [String: String]()
-				for (k, v) in key {
-					if let keyString = k as? String, let valueString = v as? String {
-						stringDict[keyString] = valueString
-					}
-				}
-				return stringDict.isEmpty ? nil : stringDict
-			}
-			let sidebarItemIdentifiers = convertedState.compactMap { SidebarItemIdentifier(userInfo: $0) }
-			sidebarItemsHidingReadArticles = Set(sidebarItemIdentifiers)
-		} else {
-			sidebarItemsHidingReadArticles = Set<SidebarItemIdentifier>()
-		}
-
-		var smartFeedsHidingReadArticles = Set<String>()
-		var feedsHidingReadArticles = [String: Set<String>]()
-		for sidebarItem in sidebarItemsHidingReadArticles {
-			switch sidebarItem {
-			case .smartFeed(let id):
-				smartFeedsHidingReadArticles.insert(id)
-			case .feed(let accountID, let feedID):
-				var feedIDs = feedsHidingReadArticles[accountID] ?? Set<String>()
-				feedIDs.insert(feedID)
-				feedsHidingReadArticles[accountID] = feedIDs
-			default:
-				continue
-			}
-		}
-
-		let selectedSidebarItem: SidebarItemIdentifier?
-		if let legacyState = windowState[UserInfoKey.feedIdentifier] as? [String: String],
-		   let sidebarItemIdentifier = SidebarItemIdentifier(userInfo: legacyState) {
-			selectedSidebarItem = sidebarItemIdentifier
-		} else {
-			selectedSidebarItem = AppDefaults.selectedSidebarItem
-		}
-
-		self.init(hideReadFeeds: hideReadFeeds,
-				  expandedContainers: expandedContainers,
-				  selectedSidebarItem: selectedSidebarItem,
-				  smartFeedsHidingReadArticles: smartFeedsHidingReadArticles,
-				  feedsHidingReadArticles: feedsHidingReadArticles,
-				  foldersShowingReadArticles: AppDefaults.foldersShowingReadArticles,
 				  selectedArticle: AppDefaults.selectedArticle,
 				  articleWindowScrollY: AppDefaults.articleWindowScrollY,
 				  isShowingExtractedArticle: AppDefaults.isShowingExtractedArticle)

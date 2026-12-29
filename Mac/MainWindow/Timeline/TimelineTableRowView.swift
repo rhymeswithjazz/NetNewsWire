@@ -8,7 +8,7 @@
 
 import AppKit
 
-final class TimelineTableRowView: NSTableRowView {
+final class TimelineTableRowView: CustomSelectionTableRowView {
 
 	/// The last row has no separator below it.
 	var isLastRow = false {
@@ -19,7 +19,7 @@ final class TimelineTableRowView: NSTableRowView {
 		}
 	}
 
-	private static let separatorInsetLeft: CGFloat = 20.0
+	private static let textFieldPaddingLeft: CGFloat = 2.0 // NSTextField draws its text inset from its frame
 	private static let separatorInsetRight: CGFloat = 4.0
 	private static let separatorHeight: CGFloat = 1.0
 
@@ -37,14 +37,6 @@ final class TimelineTableRowView: NSTableRowView {
 		didSet {
 			cellView?.isSelected = isSelected
 		}
-	}
-
-	init() {
-		super.init(frame: NSRect.zero)
-	}
-
-	required init?(coder: NSCoder) {
-		super.init(coder: coder)
 	}
 
 	/// The table may set selection and emphasis before adding the cell view.
@@ -65,12 +57,18 @@ final class TimelineTableRowView: NSTableRowView {
 		return nil
 	}
 
-	/// Called only when the table’s `gridStyleMask` includes horizontal lines. Inset to line up with the cell’s content.
+	override func drawBackground(in dirtyRect: NSRect) {
+		TimelineColors.background.setFill()
+		bounds.fill()
+	}
+
+	/// Called only when the table’s `gridStyleMask` includes horizontal lines. The left edge lines up with the cell’s text.
 	override func drawSeparator(in dirtyRect: NSRect) {
-		guard !isLastRow, !isSelected, let cellView else {
+		guard !isLastRow, !isSelected, let cellView, let cellAppearance = cellView.cellAppearance else {
 			return
 		}
-		let separatorRect = NSRect(x: cellView.frame.minX + Self.separatorInsetLeft, y: bounds.maxY - Self.separatorHeight, width: cellView.frame.width - Self.separatorInsetLeft - Self.separatorInsetRight, height: Self.separatorHeight)
+		let separatorInsetLeft = cellAppearance.textBoxOriginX + Self.textFieldPaddingLeft
+		let separatorRect = NSRect(x: cellView.frame.minX + separatorInsetLeft, y: bounds.maxY - Self.separatorHeight, width: cellView.frame.width - separatorInsetLeft - Self.separatorInsetRight, height: Self.separatorHeight)
 		let gridColor = (superview as? NSTableView)?.gridColor ?? .gridColor
 		gridColor.setFill()
 		separatorRect.fill(using: .sourceOver)

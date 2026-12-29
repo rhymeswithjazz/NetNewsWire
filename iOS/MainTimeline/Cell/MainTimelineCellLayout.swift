@@ -42,6 +42,12 @@ extension MainTimelineCellLayout {
 		return r
 	}
 
+	static func rect(_ rect: CGRect, verticallyCenteredOn alignmentRect: CGRect) -> CGRect {
+		var r = rect
+		r.origin.y = floor(alignmentRect.midY - (rect.height / 2.0))
+		return r
+	}
+
 	static func rectForIconView(_ point: CGPoint, iconSize: IconSize) -> CGRect {
 		var r = CGRect.zero
 		r.size = iconSize.size
@@ -56,7 +62,8 @@ extension MainTimelineCellLayout {
 			return (r, 0)
 		}
 		r.origin = point
-		let sizeInfo = MultilineUILabelSizer.size(for: cellData.title, font: MainTimelineDefaultCellLayout.titleFont, numberOfLines: cellData.numberOfLines, width: Int(textAreaWidth))
+		let numberOfLines = cellData.titleIsFirstSentence ? min(cellData.numberOfLines, MainTimelineCellData.firstSentenceMaximumNumberOfLines) : cellData.numberOfLines
+		let sizeInfo = MultilineUILabelSizer.size(for: cellData.title, font: MainTimelineDefaultCellLayout.titleFont, numberOfLines: numberOfLines, width: Int(textAreaWidth))
 		r.size.width = textAreaWidth
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
@@ -66,9 +73,8 @@ extension MainTimelineCellLayout {
 	}
 
 	static func rectForSummary(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat, _ linesUsed: Int) -> CGRect {
-		// With full titles, the summary shows only when there’s no title, and gets fewer lines.
-		let numberOfLines = cellData.showsFullTitles ? MainTimelineCellData.fullTitleSummaryOnlyMaximumNumberOfLines : cellData.numberOfLines
-		let linesLeft = numberOfLines - linesUsed
+		// With full titles, the summary shows only when there’s no title.
+		let linesLeft = cellData.numberOfLines - linesUsed
 		var r = CGRect.zero
 		if cellData.summary.isEmpty || linesLeft < 1 || (cellData.showsFullTitles && linesUsed > 0) {
 			return r
@@ -114,19 +120,26 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 	static var titleFont: UIFont { UIFont.preferredFont(forTextStyle: .headline) }
 	static let titleBottomMargin = CGFloat(1)
 
-	static var feedNameFont: UIFont { UIFont.preferredFont(forTextStyle: .footnote) }
+	static var feedNameFont: UIFont { mediumFootnoteFont }
 	static let feedRightMargin = CGFloat(8)
 
-	static var dateFont: UIFont { UIFont.preferredFont(forTextStyle: .footnote) }
+	static var dateFont: UIFont { mediumFootnoteFont }
 	static let dateMarginBottom = CGFloat(1)
 
-	static let feedNameAndDateBottomMargin = CGFloat(2) // Above the title, when feedNameAndDateAboveTitle
+	static let feedNameAndDateBottomMargin = CGFloat(2) // Above the title
 
 	static var summaryFont: UIFont { UIFont.preferredFont(forTextStyle: .body) }
 
+	/// Scales with Dynamic Type.
+	private static var mediumFootnoteFont: UIFont {
+		let descriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .footnote).addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.medium]])
+		return UIFont(descriptor: descriptor, size: 0) // 0 keeps the descriptor’s size
+	}
+
 	static let thumbnailDimension = CGFloat(76)
 	static let thumbnailMarginLeft = CGFloat(8)
-	static let thumbnailCornerRadius = CGFloat(4)
+	static let smallThumbnailCornerRadius = CGFloat(4)
+	static let largeThumbnailCornerRadius = CGFloat(6)
 	static let largeThumbnailMarginTop = CGFloat(8)
 	static let largeThumbnailHeight = CGFloat(180)
 
@@ -165,16 +178,19 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		let textAreaWidth = rightEdge - currentPoint.x - smallThumbnailSpace
 		self.separatorRect = CGRect(x: currentPoint.x, y: 0, width: rightEdge - currentPoint.x, height: 0)
 
-		var feedNameRect = CGRect.zero
-		var dateRect = CGRect.zero
-		if cellData.feedNameAndDateAboveTitle {
-			// Spans the small thumbnail too, which lines up with the title.
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, rightEdge - currentPoint.x)
-			currentPoint.y = [feedNameRect, dateRect].maxY() + Self.feedNameAndDateBottomMargin
-			// Centered on the feed name and date line, which is the first line.
-			unreadIndicatorRect.origin.y = floor(dateRect.midY - (unreadIndicatorRect.height / 2.0))
-			starRect.origin.y = floor(dateRect.midY - (starRect.height / 2.0))
+		// Spans the small thumbnail too, which lines up with the title.
+		let (feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, rightEdge - currentPoint.x)
+		currentPoint.y = [feedNameRect, dateRect].maxY() + Self.feedNameAndDateBottomMargin
+
+		// Centered on the icon, when shown, or else on the feed name and date line.
+		if cellData.showIcon {
+			unreadIndicatorRect = Self.rect(unreadIndicatorRect, verticallyCenteredOn: self.iconImageRect)
+			starRect = Self.rect(starRect, verticallyCenteredOn: self.iconImageRect)
+		} else {
+			unreadIndicatorRect = Self.rect(unreadIndicatorRect, verticallyCenteredOn: dateRect)
+			starRect = Self.rect(starRect, verticallyCenteredOn: dateRect)
 		}
+
 		let titleOriginY = currentPoint.y
 
 		let (titleRect, numberOfLinesForTitle) = Self.rectForTitle(cellData, currentPoint, textAreaWidth)
@@ -184,17 +200,6 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 			currentPoint.y = self.titleRect.maxY + Self.titleBottomMargin
 		}
 		self.summaryRect = Self.rectForSummary(cellData, currentPoint, textAreaWidth, numberOfLinesForTitle)
-
-		if !cellData.feedNameAndDateAboveTitle {
-			var y = [self.titleRect, self.summaryRect].maxY()
-			if y == 0 {
-				y = iconImageRect.origin.y + iconImageRect.height
-				let tmp = Self.rectForDate(cellData, currentPoint, textAreaWidth)
-				y -= tmp.height
-			}
-			currentPoint.y = y
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
-		}
 
 		self.feedNameRect = feedNameRect
 		self.dateRect = dateRect
@@ -257,27 +262,27 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 		currentPoint.x = MainTimelineDefaultCellLayout.cellPadding.left + insets.left + MainTimelineDefaultCellLayout.unreadCircleMarginLeft
 		currentPoint.y = MainTimelineDefaultCellLayout.cellPadding.top
 
-		self.unreadIndicatorRect = Self.rectForUnreadIndicator(currentPoint)
-		self.starRect = Self.rectForStar(currentPoint)
+		let unreadIndicatorRect = Self.rectForUnreadIndicator(currentPoint)
+		let starRect = Self.rectForStar(currentPoint)
 
 		currentPoint.x += MainTimelineDefaultCellLayout.unreadCircleDimension + MainTimelineDefaultCellLayout.unreadCircleMarginRight
 
 		if cellData.showIcon {
 			self.iconImageRect = Self.rectForIconView(currentPoint, iconSize: cellData.iconSize)
+			self.unreadIndicatorRect = Self.rect(unreadIndicatorRect, verticallyCenteredOn: self.iconImageRect)
+			self.starRect = Self.rect(starRect, verticallyCenteredOn: self.iconImageRect)
 			currentPoint.y = self.iconImageRect.maxY
 		} else {
 			self.iconImageRect = CGRect.zero
+			self.unreadIndicatorRect = unreadIndicatorRect
+			self.starRect = starRect
 		}
 
 		let textAreaWidth = width - (currentPoint.x + MainTimelineDefaultCellLayout.cellPadding.right + insets.right)
 		self.separatorRect = CGRect(x: currentPoint.x, y: 0, width: textAreaWidth, height: 0)
 
-		var feedNameRect = CGRect.zero
-		var dateRect = CGRect.zero
-		if cellData.feedNameAndDateAboveTitle {
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
-			currentPoint.y = dateRect.maxY + MainTimelineDefaultCellLayout.feedNameAndDateBottomMargin
-		}
+		let (feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
+		currentPoint.y = dateRect.maxY + MainTimelineDefaultCellLayout.feedNameAndDateBottomMargin
 
 		let (titleRect, numberOfLinesForTitle) = Self.rectForTitle(cellData, currentPoint, textAreaWidth)
 		self.titleRect = titleRect
@@ -286,11 +291,6 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 			currentPoint.y = self.titleRect.maxY + MainTimelineDefaultCellLayout.titleBottomMargin
 		}
 		self.summaryRect = Self.rectForSummary(cellData, currentPoint, textAreaWidth, numberOfLinesForTitle)
-
-		if !cellData.feedNameAndDateAboveTitle {
-			currentPoint.y = [self.titleRect, self.summaryRect].maxY()
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
-		}
 
 		self.feedNameRect = feedNameRect
 		self.dateRect = dateRect

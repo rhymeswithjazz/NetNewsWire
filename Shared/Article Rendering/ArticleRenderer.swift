@@ -13,12 +13,18 @@ import UIKit
 import RSCore
 import RSParser
 import Articles
+import ArticleExtractor
 import Account
 import Images
 
 @MainActor struct ArticleRenderer {
 
-	typealias Rendering = (style: String, html: String, title: String, baseURL: String)
+	struct Rendering {
+		let style: String
+		let html: String
+		let title: String
+		let baseURL: String
+	}
 
 	struct Page {
 		let url: URL
@@ -137,6 +143,7 @@ import Images
 			articleBody = ArticleRenderingSpecialCases.insertParagraphTagsIfNeeded(articleBody, feedURL: feedURL, homePageURL: homePageURL)
 			articleBody = ArticleRenderingSpecialCases.removeStrayLineBreaksIfNeeded(articleBody, feedURL: feedURL, homePageURL: homePageURL)
 			articleBody = ArticleRenderingSpecialCases.enlargeFlickrImagesIfNeeded(articleBody, feedURL: feedURL, attachmentURLs: article?.attachments?.map { $0.url } ?? [])
+			articleBody = ArticleRenderingSpecialCases.floatImagesRightIfNeeded(articleBody, feedURL: feedURL)
 			if article?.account?.type == .freshRSS {
 				articleBody = ArticleRenderingSpecialCases.desanitizeFreshRSSContent(articleBody)
 			}
@@ -155,27 +162,27 @@ import Images
 	/// `routesThumbnailImages` points the thumbnail’s `<img>`s at `articleImageScheme`, which only a web view with `ArticleImageSchemeHandler` can load.
 	static func articleHTML(article: Article, extractedArticle: ExtractedArticle? = nil, theme: ArticleTheme, routesThumbnailImages: Bool = false) -> Rendering {
 		let renderer = ArticleRenderer(article: article, extractedArticle: extractedArticle, theme: theme, routesThumbnailImages: routesThumbnailImages)
-		return (renderer.articleCSS, renderer.articleHTML, renderer.title, renderer.baseURL?.absoluteString ?? "")
+		return Rendering(style: renderer.articleCSS, html: renderer.articleHTML, title: renderer.title, baseURL: renderer.baseURL?.absoluteString ?? "")
 	}
 
 	static func multipleSelectionHTML(theme: ArticleTheme) -> Rendering {
 		let renderer = ArticleRenderer(article: nil, extractedArticle: nil, theme: theme)
-		return (renderer.articleCSS, renderer.multipleSelectionHTML, renderer.title, renderer.baseURL?.absoluteString ?? "")
+		return Rendering(style: renderer.articleCSS, html: renderer.multipleSelectionHTML, title: renderer.title, baseURL: renderer.baseURL?.absoluteString ?? "")
 	}
 
 	static func loadingHTML(theme: ArticleTheme) -> Rendering {
 		let renderer = ArticleRenderer(article: nil, extractedArticle: nil, theme: theme)
-		return (renderer.articleCSS, renderer.loadingHTML, renderer.title, renderer.baseURL?.absoluteString ?? "")
+		return Rendering(style: renderer.articleCSS, html: renderer.loadingHTML, title: renderer.title, baseURL: renderer.baseURL?.absoluteString ?? "")
 	}
 
 	static func noSelectionHTML(theme: ArticleTheme) -> Rendering {
 		let renderer = ArticleRenderer(article: nil, extractedArticle: nil, theme: theme)
-		return (renderer.articleCSS, renderer.noSelectionHTML, renderer.title, renderer.baseURL?.absoluteString ?? "")
+		return Rendering(style: renderer.articleCSS, html: renderer.noSelectionHTML, title: renderer.title, baseURL: renderer.baseURL?.absoluteString ?? "")
 	}
 
 	static func noContentHTML(theme: ArticleTheme) -> Rendering {
 		let renderer = ArticleRenderer(article: nil, extractedArticle: nil, theme: theme)
-		return (renderer.articleCSS, renderer.noContentHTML, renderer.title, renderer.baseURL?.absoluteString ?? "")
+		return Rendering(style: renderer.articleCSS, html: renderer.noContentHTML, title: renderer.title, baseURL: renderer.baseURL?.absoluteString ?? "")
 	}
 
 	/// Full page HTML for a rendering, ready to load into a web view.
@@ -239,24 +246,13 @@ private extension ArticleRenderer {
 		return css + "\n" + feedSpecificCSS
 	}
 
-	static var defaultStyleSheet: String = {
-		let path = Bundle.main.path(forResource: "stylesheet", ofType: "css")!
-		let s = try! String(contentsOfFile: path, encoding: .utf8)
-		return "\n\(s)\n"
-	}()
-
-	static let defaultTemplate: String = {
-		let path = Bundle.main.path(forResource: "template", ofType: "html")!
-		let s = try! String(contentsOfFile: path, encoding: .utf8)
-		return s as String
-	}()
-
+	/// A theme missing its stylesheet or template uses the default theme’s.
 	func styleString() -> String {
-		return articleTheme.css ?? ArticleRenderer.defaultStyleSheet
+		articleTheme.css ?? ArticleTheme.defaultTheme.css ?? ""
 	}
 
 	func template() -> String {
-		return articleTheme.template ?? ArticleRenderer.defaultTemplate
+		articleTheme.template ?? ArticleTheme.defaultTheme.template ?? ""
 	}
 
 	func articleSubstitutions() -> [String: String] {
@@ -291,8 +287,13 @@ private extension ArticleRenderer {
 		var attachments = (article.attachments ?? []).filter { !SignificantImageFilter.isPlaceholder(urlString: $0.url) }
 		// A sync service’s thumbnail is its crop of the article image, so it’s a placeholder too.
 		let hasPlaceholderImage = SignificantImageFilter.isPlaceholder(urlString: article.imageLink ?? "")
-		let imageLink = hasPlaceholderImage ? nil : article.imageLink
-		let thumbnailLink = hasPlaceholderImage ? nil : article.thumbnailLink
+		// Reader view shows the web page’s images, which are other sizes and crops of the feed’s images, at URLs that don’t match.
+		let showsFeedImages = extractedArticle == nil || bodyImageIdentities.isEmpty
+		if !showsFeedImages {
+			attachments.removeAll { $0.displayMedium == .image }
+		}
+		let imageLink = hasPlaceholderImage || !showsFeedImages ? nil : article.imageLink
+		let thumbnailLink = hasPlaceholderImage || !showsFeedImages ? nil : article.thumbnailLink
 		// Feedbin’s image is also the timeline thumbnail, so it’s shown instead of the feed’s image enclosure.
 		if article.account?.type == .feedbin, let imageLink, !imageLink.isEmpty {
 			attachments.removeAll { $0.displayMedium == .image }
@@ -312,7 +313,7 @@ private extension ArticleRenderer {
 
 		// Templates without [[enclosures]] get them at the end of the body.
 		var enclosures = Self.enclosuresHTML(attachments: attachments, body: body, bodyImageIdentities: bodyImageIdentities, posterURL: imageLink ?? thumbnailLink)
-		var body = body
+		var body = Self.addingHighResolutionSource(body, imageURL: imageLink, baseURL: baseURL)
 		if routesThumbnailImages, let thumbnailMode = AppDefaults.timelineThumbnailsDisplay.thumbnailMode, let thumbnailURL = ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: thumbnailMode) {
 			body = Self.routingThumbnailImages(body, thumbnailURL: thumbnailURL, baseURL: baseURL)
 			enclosures = Self.routingThumbnailImages(enclosures, thumbnailURL: thumbnailURL, baseURL: baseURL)

@@ -13,6 +13,7 @@ import WebKit
 import RSCore
 import Account
 import Articles
+import ArticleExtractor
 
 final class ArticleViewController: UIViewController {
 
@@ -50,9 +51,12 @@ final class ArticleViewController: UIViewController {
 		return button
 	}()
 
+	private lazy var articleExtractorBarButtonItem = UIBarButtonItem(customView: articleExtractorButton)
+
 	private let fullScreenTapZone = UIView()
 	private var horizontalToolbarItems: [UIBarButtonItem]?
 	private var horizontalRightBarButtonItems: [UIBarButtonItem]?
+	private var isUsingVerticalBarLayout = false
 
 	weak var coordinator: SceneCoordinator!
 
@@ -155,8 +159,8 @@ final class ArticleViewController: UIViewController {
 		#endif
 
 		articleExtractorButton.addTarget(self, action: #selector(toggleArticleExtractor(_:)), for: .touchUpInside)
-		let articleExtractorBarButtonItem = UIBarButtonItem(customView: articleExtractorButton)
 		articleExtractorBarButtonItem.title = NSLocalizedString("Reader View", comment: "Reader View")
+		updateArticleExtractorMenuRepresentation()
 
 		if #available(iOS 26, *) {
 			#if compiler(>=6.4)
@@ -233,9 +237,6 @@ final class ArticleViewController: UIViewController {
 		articleExtractorButton.buttonState = controller.articleExtractorButtonState
 
 		self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
-		if AppDefaults.logicalArticleFullscreenEnabled {
-			controller.hideBars()
-		}
 
 		NotificationCenter.default.addObserver(self, selector: #selector(handleFindInArticle(_:)), name: .FindInArticle, object: nil)
 
@@ -271,6 +272,7 @@ final class ArticleViewController: UIViewController {
 			poppableDelegate.navigationController = parentNavController
 			gestureRecognizer.delegate = poppableDelegate
 		}
+		updateContentPopGestureRecognizer()
 	}
 
 	override func viewWillDisappear(_ animated: Bool) {
@@ -283,6 +285,7 @@ final class ArticleViewController: UIViewController {
 	override func viewDidDisappear(_ animated: Bool) {
 		super.viewDidDisappear(animated)
 		restoreOriginalPopGestureRecognizerDelegate()
+		setContentPopGestureRecognizerEnabled(true)
 	}
 
 	override func viewSafeAreaInsetsDidChange() {
@@ -294,6 +297,7 @@ final class ArticleViewController: UIViewController {
 
 		guard let article = article else {
 			articleExtractorButton.isEnabled = false
+			updateArticleExtractorMenuRepresentation()
 			nextUnreadBarButtonItem.isEnabled = false
 			prevArticleBarButtonItem.isEnabled = false
 			nextArticleBarButtonItem.isEnabled = false
@@ -311,6 +315,7 @@ final class ArticleViewController: UIViewController {
 
 		let permalinkPresent = article.preferredLink != nil
 		articleExtractorButton.isEnabled = permalinkPresent && !AppDefaults.isDeveloperBuild
+		updateArticleExtractorMenuRepresentation()
 		actionBarButtonItem.isEnabled = permalinkPresent
 
 		if article.status.read {
@@ -356,6 +361,9 @@ final class ArticleViewController: UIViewController {
 
 	@objc func handleArticleSwipeNavigationEnabledDidChange(_ notification: Notification) {
 		updatePageViewControllerDataSource()
+		if viewIfLoaded?.window != nil {
+			updateContentPopGestureRecognizer()
+		}
 	}
 
 	/// A nil data source turns off swipe paging. `setViewControllers` still works.
@@ -364,6 +372,11 @@ final class ArticleViewController: UIViewController {
 	}
 
 	@objc func willEnterForeground(_ note: Notification) {
+		// Off screen, this view’s navigation controller isn’t nested in the sidebar’s, and hiding its
+		// own bar then keeps UIKit from hiding it when nesting, which triggers a UINavigationBar assertion.
+		guard viewIfLoaded?.window != nil else {
+			return
+		}
 		// The toolbar will come back on you if you don't hide it again
 		if AppDefaults.logicalArticleFullscreenEnabled {
 			currentWebViewController?.hideBars()
@@ -626,31 +639,63 @@ private extension ArticleViewController {
 
 	/// No tap zone with a vertical bar (Duo) — it would be the only thing in the top bar.
 	func updateFullScreenTapZone() {
-		#if compiler(>=6.4.2)
-		if #available(iOS 27.1, *), traitCollection.verticalBarEdge != .unspecified {
-			navigationItem.titleView = nil
+		let titleView = hasVerticalBar ? nil : fullScreenTapZone
+		guard navigationItem.titleView !== titleView else {
 			return
 		}
-		#endif
-		navigationItem.titleView = fullScreenTapZone
+		navigationItem.titleView = titleView
 	}
 
 	/// With a vertical bar (Duo), Next Unread moves up below Previous and Next Article, near mid-column where the thumb rests.
 	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5566>
+	///
+	/// Rebuilds the bars only when the layout changes. The trait-change handler fires even when
+	/// the vertical bar edge hasn’t changed, and rebuilding the toolbar during the push transition
+	/// can leave the Reader View and Share buttons drawn in the navigation bar.
+	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5595>
 	func updateBarItemsForVerticalBar() {
-		#if compiler(>=6.4.2)
-		if #available(iOS 27.1, *), traitCollection.verticalBarEdge != .unspecified {
-			toolbarItems = horizontalToolbarItems?.filter { $0 !== nextUnreadBarButtonItem }
-			navigationItem.rightBarButtonItems = [nextUnreadBarButtonItem, .fixedSpace()] + (horizontalRightBarButtonItems ?? [])
+		let useVerticalBarLayout = hasVerticalBar
+		guard useVerticalBarLayout != isUsingVerticalBarLayout else {
 			return
 		}
+		isUsingVerticalBarLayout = useVerticalBarLayout
+
+		if #available(iOS 26, *), useVerticalBarLayout {
+			toolbarItems = horizontalToolbarItems?.filter { $0 !== nextUnreadBarButtonItem }
+			navigationItem.rightBarButtonItems = [nextUnreadBarButtonItem, .fixedSpace()] + (horizontalRightBarButtonItems ?? [])
+		} else {
+			toolbarItems = horizontalToolbarItems
+			navigationItem.rightBarButtonItems = horizontalRightBarButtonItems
+		}
+	}
+
+	var hasVerticalBar: Bool {
+		#if compiler(>=6.4.2)
+		if #available(iOS 27.1, *) {
+			return traitCollection.verticalBarEdge != .unspecified
+		}
 		#endif
-		toolbarItems = horizontalToolbarItems
-		navigationItem.rightBarButtonItems = horizontalRightBarButtonItems
+		return false
 	}
 
 	func syncArticleExtractorButtonState() {
 		articleExtractorButton.buttonState = currentWebViewController?.articleExtractorButtonState ?? .off
+		updateArticleExtractorMenuRepresentation()
+	}
+
+	/// The menu representation is needed for the custom view item to appear in the toolbar overflow menu.
+	/// <https://github.com/Ranchero-Software/NetNewsWire/issues/5615>
+	private func updateArticleExtractorMenuRepresentation() {
+		let isOn = articleExtractorButton.buttonState == .on
+		let image = isOn ? Assets.Images.articleExtractorOn : Assets.Images.articleExtractorOff
+		let action = UIAction(title: NSLocalizedString("Reader View", comment: "Reader View"), image: image) { [weak self] _ in
+			self?.currentWebViewController?.toggleArticleExtractor()
+		}
+		action.state = isOn ? .on : .off
+		if !articleExtractorButton.isEnabled || articleExtractorButton.buttonState == .animated {
+			action.attributes = .disabled
+		}
+		articleExtractorBarButtonItem.menuRepresentation = action
 	}
 
 	func restoreOriginalPopGestureRecognizerDelegate() {
@@ -659,6 +704,18 @@ private extension ArticleViewController {
 			return
 		}
 		gestureRecognizer.delegate = originalPopGestureRecognizerDelegate
+	}
+
+	/// Swiping right anywhere in the content area goes back, which conflicts with swiping to the previous article.
+	/// Swiping from the left edge still goes back.
+	func updateContentPopGestureRecognizer() {
+		setContentPopGestureRecognizerEnabled(!AppDefaults.articleSwipeNavigationEnabled)
+	}
+
+	func setContentPopGestureRecognizerEnabled(_ enabled: Bool) {
+		if #available(iOS 26, *) {
+			poppableDelegate.navigationController?.interactiveContentPopGestureRecognizer?.isEnabled = enabled
+		}
 	}
 
 }

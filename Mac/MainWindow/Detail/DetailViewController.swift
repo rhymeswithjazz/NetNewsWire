@@ -10,6 +10,7 @@ import Foundation
 import WebKit
 import RSCore
 import Articles
+import ArticleExtractor
 import RSWeb
 
 enum DetailState: Equatable {
@@ -90,7 +91,13 @@ final class DetailViewController: NSViewController, WKUIDelegate {
 		self.init(nibName: "DetailView", bundle: nil)
 	}
 
+	@objc func handleToolbarBackgroundDidChange(_ notification: Notification) {
+		containerView.updateContentViewTop()
+	}
+
 	override func viewDidLoad() {
+		containerView.pinTopAndBottomConstraintsToSafeArea()
+		NotificationCenter.default.addObserver(self, selector: #selector(handleToolbarBackgroundDidChange(_:)), name: .toolbarBackgroundDidChange, object: nil)
 		currentWebViewController = regularWebViewController
 		updateMouseoverLinkOverlay()
 	}
@@ -103,6 +110,15 @@ final class DetailViewController: NSViewController, WKUIDelegate {
 			detailStateForRegular = state
 		case .search:
 			detailStateForSearch = state
+		}
+	}
+
+	func state(for mode: TimelineSourceMode) -> DetailState {
+		switch mode {
+		case .regular:
+			detailStateForRegular
+		case .search:
+			detailStateForSearch
 		}
 	}
 
