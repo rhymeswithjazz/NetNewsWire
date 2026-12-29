@@ -55,17 +55,13 @@ import RSCore
 
 		let showIcon = cellData.showIcon
 
-		// When on top, the feed name and date line spans the small thumbnail too, and the thumbnail lines up with the title.
-		let textBoxRectWithoutThumbnail = TimelineCellLayout.rectForTextBox(appearance, cellData, showIcon, 0.0, width)
-		var dateRect = NSRect.zero
-		var bodyOriginY = textBoxRectWithoutThumbnail.minY
-		if appearance.feedNameAndDateAboveTitle {
-			dateRect = TimelineCellLayout.rectForDate(textBoxRectWithoutThumbnail, textBoxRectWithoutThumbnail.minY, appearance, cellData)
-			bodyOriginY = dateRect.maxY + appearance.feedNameAndDateBottomMargin
-		}
+		// The feed name and date line, on top, spans the small thumbnail too, and the thumbnail lines up with the title.
+		let textBoxRectWithoutThumbnail = TimelineCellLayout.rectForTextBox(appearance, 0.0, width)
+		let dateRect = TimelineCellLayout.rectForDate(textBoxRectWithoutThumbnail, textBoxRectWithoutThumbnail.minY, appearance, cellData)
+		let bodyOriginY = dateRect.maxY + appearance.feedNameAndDateBottomMargin
 
 		let thumbnailDimension = TimelineCellLayout.thumbnailDimension(cellData, appearance, bodyOriginY, height)
-		var textBoxRect = TimelineCellLayout.rectForTextBox(appearance, cellData, showIcon, thumbnailDimension, width)
+		var textBoxRect = TimelineCellLayout.rectForTextBox(appearance, thumbnailDimension, width)
 		var bodyRect = textBoxRect
 		bodyRect.origin.y = bodyOriginY
 
@@ -73,23 +69,12 @@ import RSCore
 		let summaryRect = numberOfLinesForTitle > 0 ? TimelineCellLayout.rectForSummary(bodyRect, titleRect, numberOfLinesForTitle, appearance, cellData) : NSRect.zero
 		let textRect = numberOfLinesForTitle > 0 ? NSRect.zero : TimelineCellLayout.rectForText(bodyRect, appearance, cellData)
 
-		if !appearance.feedNameAndDateAboveTitle {
-			var lastTextRect = titleRect
-			if numberOfLinesForTitle == 0 {
-				lastTextRect = textRect
-			} else if numberOfLinesForTitle < appearance.numberOfLines {
-				if summaryRect.height > 0.1 {
-					lastTextRect = summaryRect
-				}
-			}
-			dateRect = TimelineCellLayout.rectForDate(textBoxRect, lastTextRect.maxY + appearance.titleBottomMargin, appearance, cellData)
-		}
-		let feedNameRect = TimelineCellLayout.rectForFeedName(appearance.feedNameAndDateAboveTitle ? textBoxRectWithoutThumbnail : textBoxRect, dateRect, appearance, cellData)
+		let feedNameRect = TimelineCellLayout.rectForFeedName(textBoxRectWithoutThumbnail, dateRect, appearance, cellData)
 
 		textBoxRect.size.height = ceil([titleRect, summaryRect, textRect, dateRect, feedNameRect].maxY() - textBoxRect.origin.y)
 		let iconImageRect = TimelineCellLayout.rectForIcon(cellData, appearance, showIcon, textBoxRect, width, height)
 		let thumbnailRect = appearance.showsLargeThumbnails ? TimelineCellLayout.rectForLargeThumbnail(cellData, appearance, textBoxRect, iconImageRect, width, height) : TimelineCellLayout.rectForThumbnail(appearance, thumbnailDimension, bodyOriginY, width)
-		let unreadIndicatorRect = TimelineCellLayout.rectForUnreadIndicator(appearance, textBoxRect, appearance.feedNameAndDateAboveTitle ? dateRect : nil)
+		let unreadIndicatorRect = TimelineCellLayout.rectForUnreadIndicator(appearance, showIcon ? iconImageRect : dateRect)
 		let starRect = TimelineCellLayout.rectForStar(appearance, unreadIndicatorRect)
 		let separatorRect = TimelineCellLayout.rectForSeparator(cellData, appearance, showIcon ? iconImageRect : titleRect, width, height)
 
@@ -123,13 +108,12 @@ import RSCore
 		return max(0.0, min(appearance.thumbnailMaximumDimension, availableHeight))
 	}
 
-	static func rectForTextBox(_ appearance: TimelineCellAppearance, _ cellData: TimelineCellData, _ showIcon: Bool, _ thumbnailDimension: CGFloat, _ width: CGFloat) -> NSRect {
+	static func rectForTextBox(_ appearance: TimelineCellAppearance, _ thumbnailDimension: CGFloat, _ width: CGFloat) -> NSRect {
 
 		// Returned height is a placeholder. Not needed when this is calculated.
 
-		let iconSpace = showIcon ? appearance.iconSize.width + appearance.iconMarginRight : 0.0
 		let thumbnailSpace = thumbnailDimension > 0.0 ? thumbnailDimension + appearance.thumbnailMarginLeft : 0.0
-		let textBoxOriginX = appearance.cellPadding.left + appearance.unreadCircleDimension + appearance.unreadCircleMarginRight + iconSpace
+		let textBoxOriginX = appearance.textBoxOriginX
 		let textBoxMaxX = floor(width - appearance.cellPadding.right - thumbnailSpace)
 		let textBoxWidth = floor(textBoxMaxX - textBoxOriginX)
 		let textBoxRect = NSRect(x: textBoxOriginX, y: appearance.cellPadding.top, width: textBoxWidth, height: 1000000)
@@ -147,7 +131,8 @@ import RSCore
 		}
 
 		let attributedTitle = cellData.attributedTitle.applyingBaseFont(appearance.titleFont)
-		let sizeInfo = MultilineTextFieldSizer.size(for: attributedTitle, numberOfLines: appearance.numberOfLines, width: Int(textBoxRect.width))
+		let numberOfLines = cellData.titleIsFirstSentence ? min(appearance.numberOfLines, TimelineCellAppearance.firstSentenceMaximumNumberOfLines) : appearance.numberOfLines
+		let sizeInfo = MultilineTextFieldSizer.size(for: attributedTitle, numberOfLines: numberOfLines, width: Int(textBoxRect.width))
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
 			r.size.height = 0
@@ -164,7 +149,7 @@ import RSCore
 		r.origin.y = titleRect.maxY
 		let summaryNumberOfLines = appearance.numberOfLines - titleNumberOfLines
 
-		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textOnlyFont, numberOfLines: summaryNumberOfLines, width: Int(textBoxRect.width))
+		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textFont, numberOfLines: summaryNumberOfLines, width: Int(textBoxRect.width))
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
 			r.size.height = 0
@@ -181,7 +166,7 @@ import RSCore
 			return r
 		}
 
-		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textOnlyFont, numberOfLines: appearance.textOnlyNumberOfLines, width: Int(textBoxRect.width))
+		let sizeInfo = MultilineTextFieldSizer.size(for: cellData.text, font: appearance.textFont, numberOfLines: appearance.numberOfLines, width: Int(textBoxRect.width))
 		r.size.height = sizeInfo.size.height
 		if sizeInfo.numberOfLinesUsed < 1 {
 			r.size.height = 0
@@ -217,19 +202,13 @@ import RSCore
 		return r
 	}
 
-	/// Lines up with the title’s first line, or is centered on `firstLineRect` when the feed name and date line is on top.
-	static func rectForUnreadIndicator(_ appearance: TimelineCellAppearance, _ titleRect: NSRect, _ firstLineRect: NSRect?) -> NSRect {
+	/// Vertically centered on `alignmentRect`: the feed icon when it’s shown, otherwise the feed name and date line.
+	static func rectForUnreadIndicator(_ appearance: TimelineCellAppearance, _ alignmentRect: NSRect) -> NSRect {
 
 		var r = NSRect.zero
 		r.size = NSSize(width: appearance.unreadCircleDimension, height: appearance.unreadCircleDimension)
 		r.origin.x = appearance.cellPadding.left
-		if let firstLineRect {
-			r.origin.y = floor(firstLineRect.midY - (appearance.unreadCircleDimension / 2.0))
-		} else {
-			r.origin.y = titleRect.minY + 6
-		}
-//		r = RSRectCenteredVerticallyInRect(r, titleRect)
-//		r.origin.y += 1
+		r.origin.y = floor(alignmentRect.midY - (appearance.unreadCircleDimension / 2.0))
 
 		return r
 	}

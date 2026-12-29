@@ -41,17 +41,6 @@ final class WebViewController: UIViewController {
 		return view.subviews[0] as? ArticleWebView
 	}
 
-	/// The navigation controller whose bars are on screen. On iPhone the collapsed split view
-	/// nests each column’s navigation controller inside the sidebar’s. Making a nested bar
-	/// visible triggers a UINavigationBar assertion that crashes on iOS 27.
-	private var outermostNavigationController: UINavigationController? {
-		var result = navigationController
-		while let parentNavigationController = result?.navigationController {
-			result = parentNavigationController
-		}
-		return result
-	}
-
 	private var webViewProcessDidTerminate = false
 
 	private lazy var contextMenuInteraction = UIContextMenuInteraction(delegate: self)
@@ -342,7 +331,7 @@ final class WebViewController: UIViewController {
 
 	/// Skips calls that wouldn’t change anything.
 	private func setBarsHidden(_ hidden: Bool, animated: Bool) {
-		guard let navigationController = outermostNavigationController else {
+		guard let navigationController else {
 			return
 		}
 		if navigationController.isNavigationBarHidden != hidden {
@@ -897,7 +886,7 @@ private extension WebViewController {
 		let rect = CGRect(x: CGFloat(clickMessage.x), y: y, width: CGFloat(clickMessage.width), height: CGFloat(clickMessage.height))
 		transition.originFrame = webView.convert(rect, to: nil)
 
-		if outermostNavigationController?.navigationBar.isHidden ?? false {
+		if navigationController?.isNavigationBarHidden ?? false {
 			transition.maskFrame = webView.convert(webView.frame, to: nil)
 		} else {
 			transition.maskFrame = webView.convert(webView.safeAreaLayoutGuide.layoutFrame, to: nil)
@@ -979,7 +968,7 @@ private extension WebViewController {
 
 	func configureContextMenuInteraction() {
 		if isFullScreenAvailable {
-			if outermostNavigationController?.isNavigationBarHidden ?? false {
+			if navigationController?.isNavigationBarHidden ?? false {
 				webView?.addInteraction(contextMenuInteraction)
 			} else {
 				webView?.removeInteraction(contextMenuInteraction)

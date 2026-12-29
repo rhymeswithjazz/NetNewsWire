@@ -18,9 +18,10 @@ final class TimelinePreferencesViewController: NSViewController {
 	@IBOutlet var timelineFullTitlesButton: NSButton?
 	@IBOutlet var timelineThumbnailsPopup: NSPopUpButton?
 	@IBOutlet var timelineTextSizePopup: NSPopUpButton?
+	@IBOutlet var timelineUnreadIndicatorPopup: NSPopUpButton?
 	@IBOutlet var timelineShowSeparatorsButton: NSButton?
 	@IBOutlet var timelineFadeReadArticlesButton: NSButton?
-	@IBOutlet var timelineFeedNameAndDateAboveTitleButton: NSButton?
+	@IBOutlet var timelineKeepSelectedArticlesButton: NSButton?
 
 	convenience init() {
 		self.init(nibName: "TimelinePreferencesView", bundle: nil)
@@ -47,10 +48,11 @@ final class TimelinePreferencesViewController: NSViewController {
 		updateTimelineIconSizePopup()
 		updateTimelineThumbnailsPopup()
 		updateTimelineTextSizePopup()
+		updateTimelineUnreadIndicatorPopup()
 		updateTimelineRowsControls()
 		updateTimelineShowSeparatorsButton()
 		updateTimelineFadeReadArticlesButton()
-		updateTimelineFeedNameAndDateAboveTitleButton()
+		updateTimelineKeepSelectedArticlesButton()
 	}
 
 	// MARK: - Notifications
@@ -71,6 +73,10 @@ final class TimelinePreferencesViewController: NSViewController {
 		updateTimelineTextSizePopup()
 	}
 
+	@objc func handleTimelineUnreadIndicatorDidChange(_ notification: Notification) {
+		updateTimelineUnreadIndicatorPopup()
+	}
+
 	@objc func handleTimelineNumberOfLinesDidChange(_ notification: Notification) {
 		updateTimelineRowsControls()
 	}
@@ -87,8 +93,8 @@ final class TimelinePreferencesViewController: NSViewController {
 		updateTimelineFadeReadArticlesButton()
 	}
 
-	@objc func handleTimelineFeedNameAndDateAboveTitleDidChange(_ notification: Notification) {
-		updateTimelineFeedNameAndDateAboveTitleButton()
+	@objc func handleTimelineKeepSelectedArticlesDidChange(_ notification: Notification) {
+		updateTimelineKeepSelectedArticlesButton()
 	}
 
 	// MARK: - Actions
@@ -121,6 +127,13 @@ final class TimelinePreferencesViewController: NSViewController {
 		AppDefaults.timelineTextSize = textSize
 	}
 
+	@IBAction func timelineUnreadIndicatorPopUpDidChange(_ sender: Any) {
+		guard let tag = timelineUnreadIndicatorPopup?.selectedTag(), let unreadIndicator = TimelineUnreadIndicator(rawValue: tag) else {
+			return
+		}
+		AppDefaults.timelineUnreadIndicator = unreadIndicator
+	}
+
 	@IBAction func timelineNumberOfLinesPopUpDidChange(_ sender: Any) {
 		guard let numberOfLines = timelineNumberOfLinesPopup?.selectedTag() else {
 			return
@@ -140,8 +153,8 @@ final class TimelinePreferencesViewController: NSViewController {
 		AppDefaults.timelineFadeReadArticles = sender.state == .on
 	}
 
-	@IBAction func timelineFeedNameAndDateAboveTitleDidChange(_ sender: NSButton) {
-		AppDefaults.timelineFeedNameAndDateAboveTitle = sender.state == .on
+	@IBAction func timelineKeepSelectedArticlesDidChange(_ sender: NSButton) {
+		AppDefaults.timelineKeepSelectedArticles = sender.state == .on
 	}
 }
 
@@ -154,11 +167,12 @@ private extension TimelinePreferencesViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineIconSizeDidChange(_:)), name: .timelineIconSizeDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineThumbnailsDisplayDidChange(_:)), name: .timelineThumbnailsDisplayDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineTextSizeDidChange(_:)), name: .timelineTextSizeDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineUnreadIndicatorDidChange(_:)), name: .timelineUnreadIndicatorDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineNumberOfLinesDidChange(_:)), name: .timelineNumberOfLinesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowSeparatorsDidChange(_:)), name: .timelineShowSeparatorsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineKeepSelectedArticlesDidChange(_:)), name: .timelineKeepSelectedArticlesDidChange, object: nil)
 	}
 
 	func updateTimelineFeedIconsPopup() {
@@ -175,6 +189,10 @@ private extension TimelinePreferencesViewController {
 
 	func updateTimelineTextSizePopup() {
 		timelineTextSizePopup?.selectItem(withTag: AppDefaults.timelineTextSize.rawValue)
+	}
+
+	func updateTimelineUnreadIndicatorPopup() {
+		timelineUnreadIndicatorPopup?.selectItem(withTag: AppDefaults.timelineUnreadIndicator.rawValue)
 	}
 
 	/// The number of lines applies only to title and summary, so its popup is disabled with full titles.
@@ -194,7 +212,7 @@ private extension TimelinePreferencesViewController {
 		timelineFadeReadArticlesButton?.state = AppDefaults.timelineFadeReadArticles ? .on : .off
 	}
 
-	func updateTimelineFeedNameAndDateAboveTitleButton() {
-		timelineFeedNameAndDateAboveTitleButton?.state = AppDefaults.timelineFeedNameAndDateAboveTitle ? .on : .off
+	func updateTimelineKeepSelectedArticlesButton() {
+		timelineKeepSelectedArticlesButton?.state = AppDefaults.timelineKeepSelectedArticles ? .on : .off
 	}
 }

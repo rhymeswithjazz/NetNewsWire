@@ -58,6 +58,7 @@ let appName = "NetNewsWire"
 	@IBOutlet var checkForUpdatesMenuItem: NSMenuItem!
 	@IBOutlet var shareMenuItem: NSMenuItem?
 	@IBOutlet var shareMenu: NSMenu?
+	@IBOutlet var hideReadArticlesMenu: NSMenu?
 
 	var unreadCount = 0 {
 		didSet {
@@ -86,6 +87,7 @@ let appName = "NetNewsWire"
 
 	private var mainWindowControllers = [MainWindowController]()
 	private lazy var preferencesWindowController = PreferencesWindowController()
+	private lazy var customizeToolbarWindowController = CustomizeToolbarWindowController()
 	private var aboutWindowController: AboutWindowController?
 	private var addFeedController: AddFeedController?
 	private var addFolderWindowController: AddFolderWindowController?
@@ -121,6 +123,8 @@ let appName = "NetNewsWire"
 
 		// Register before window restoration, which happens before applicationDidFinishLaunching.
 		AppDefaults.registerDefaults()
+		NSToolbarConfigurationConversion.convertIfNeeded()
+		HideReadArticlesMigration.migrateIfNeeded()
 
 		AccountManager.shared.start()
 
@@ -136,6 +140,22 @@ let appName = "NetNewsWire"
 
 	// MARK: - API
 
+	/// The items of View > Hide Read Articles In, with its title as a header, for the toolbar’s filter button.
+	func makeHideReadArticlesMenu() -> NSMenu? {
+		guard let hideReadArticlesMenu else {
+			return nil
+		}
+		let menu = NSMenu()
+		menu.addItem(.sectionHeader(title: hideReadArticlesMenu.title))
+		for sourceItem in hideReadArticlesMenu.items {
+			let menuItem = NSMenuItem(title: sourceItem.title, action: sourceItem.action, keyEquivalent: "")
+			menuItem.target = sourceItem.target
+			menuItem.identifier = sourceItem.identifier
+			menu.addItem(menuItem)
+		}
+		return menu
+	}
+
 	func showAddFolderSheetOnWindow(_ window: NSWindow) {
 		addFolderWindowController = AddFolderWindowController()
 		addFolderWindowController!.runSheetOnWindow(window)
@@ -149,7 +169,6 @@ let appName = "NetNewsWire"
 	// MARK: - NSApplicationDelegate
 
 	func applicationWillFinishLaunching(_ notification: Notification) {
-		FaviconGenerator.templateImage = Assets.Images.faviconTemplate
 		applyUserInterfaceColorPalette()
 
 		installAppleEventHandlers()
@@ -490,6 +509,13 @@ let appName = "NetNewsWire"
 			return AppDefaults.showStatusBar
 		}
 
+		if item.action == #selector(toggleHideReadArticlesInPlace(_:)) {
+			guard let menuItem = item as? NSMenuItem, let place = hideReadArticlesPlace(for: menuItem) else {
+				return false
+			}
+			menuItem.state = AppDefaults.hidesReadArticles(in: place) ? .on : .off
+		}
+
 		if item.action == #selector(toggleWebInspectorEnabled(_:)) {
 			(item as! NSMenuItem).state = AppDefaults.webInspectorEnabled ? .on : .off
 		}
@@ -563,6 +589,10 @@ let appName = "NetNewsWire"
 	// MARK: - Actions
 	@IBAction func showPreferences(_ sender: Any?) {
 		preferencesWindowController.showWindow(self)
+	}
+
+	@IBAction func showCustomizeToolbarWindow(_ sender: Any?) {
+		customizeToolbarWindowController.showWindow(self)
 	}
 
 	@IBAction func newMainWindow(_ sender: Any?) {
@@ -760,6 +790,13 @@ let appName = "NetNewsWire"
 
 	@IBAction func toggleColumnLayout(_ sender: Any?) {
 		AppDefaults.useColumnLayout.toggle()
+	}
+
+	@IBAction func toggleHideReadArticlesInPlace(_ sender: NSMenuItem) {
+		guard let place = hideReadArticlesPlace(for: sender) else {
+			return
+		}
+		AppDefaults.toggleHidesReadArticles(in: place)
 	}
 
 	@IBAction func toggleStatusBar(_ sender: Any?) {
@@ -1072,8 +1109,35 @@ extension AppDelegate: ScriptingAppDelegate {
 
 extension AppDelegate: NSMenuDelegate {
 
+	// Also called before matching a key equivalent.
 	func menuNeedsUpdate(_ menu: NSMenu) {
-		guard let shareMenuItem, let shareMenu, shareMenuItem.menu === menu else {
+		if menu === hideReadArticlesMenu {
+			updateHideReadArticlesShortcut(in: menu)
+		} else if menu === shareMenuItem?.menu {
+			updateShareMenu()
+		}
+	}
+
+	/// The current place’s item gets ⇧⌘H.
+	private func updateHideReadArticlesShortcut(in menu: NSMenu) {
+		let currentPlace = mainWindowController?.hideReadArticlesPlace
+		for menuItem in menu.items {
+			let isCurrentPlace = currentPlace != nil && hideReadArticlesPlace(for: menuItem) == currentPlace
+			menuItem.keyEquivalent = isCurrentPlace ? "h" : ""
+			menuItem.keyEquivalentModifierMask = isCurrentPlace ? [.command, .shift] : []
+		}
+	}
+
+	/// The menu item’s identifier is the HideReadArticlesPlace raw value.
+	private func hideReadArticlesPlace(for menuItem: NSMenuItem) -> HideReadArticlesPlace? {
+		guard let identifier = menuItem.identifier else {
+			return nil
+		}
+		return HideReadArticlesPlace(rawValue: identifier.rawValue)
+	}
+
+	private func updateShareMenu() {
+		guard let shareMenuItem, let shareMenu else {
 			return
 		}
 

@@ -33,25 +33,53 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	var sharingServicePickerDelegate: NSSharingServicePickerDelegate?
 
-	private var readFilterEnabledTable = [SidebarItemIdentifier: Bool]()
+	/// Holds the choices older builds saved for each sidebar item. They aren’t used, just saved again, so an older build still finds them.
+	/// Owned by the window’s TimelineContainerViewController.
+	var legacyReadArticlesFilterState: TimelineWindowState?
+
+	/// Kept to tell which places changed.
+	private var placesHidingReadArticles = AppDefaults.placesHidingReadArticles {
+		didSet {
+			let changedPlaces = placesHidingReadArticles.symmetricDifference(oldValue)
+			if !changedPlaces.isDisjoint(with: representedPlaces) {
+				hideReadArticlesSettingDidChange()
+			}
+		}
+	}
+
+	/// The place whose setting applies to everything the timeline represents. Nil when there isn’t exactly one.
+	var hideReadArticlesPlace: HideReadArticlesPlace? {
+		guard let firstPlace = (representedObjects?.first as? SidebarItem)?.hideReadArticlesPlace else {
+			return nil
+		}
+		let isSamePlace = representedObjects?.allSatisfy { ($0 as? SidebarItem)?.hideReadArticlesPlace == firstPlace } ?? false
+		return isSamePlace ? firstPlace : nil
+	}
 
 	var isReadFiltered: Bool? {
-		guard representedObjects?.count == 1, let timelineFeed = representedObjects?.first as? SidebarItem else {
+		guard let hideReadArticlesPlace else {
 			return nil
 		}
-		guard timelineFeed.defaultReadFilterType != .alwaysRead else {
-			return nil
+		return AppDefaults.hidesReadArticles(in: hideReadArticlesPlace)
+	}
+
+	/// True for All Unread, which has no setting for hiding read articles.
+	var alwaysHidesReadArticles: Bool {
+		guard representedObjects?.count == 1, let sidebarItem = representedObjects?.first as? SidebarItem else {
+			return false
 		}
-		if let sidebarItemID = timelineFeed.sidebarItemID, let readFiltered = readFilterEnabledTable[sidebarItemID] {
-			return readFiltered
-		}
-		return timelineFeed.defaultReadFilterType == .read
+		return sidebarItem.defaultReadFilterType == .alwaysRead
 	}
 
 	var isCleanUpAvailable: Bool {
+		// Unstarred articles stay in the Starred feed until Clean Up.
+		if representedObjectsIsStarredFeed() && articles.anyArticleIsUnstarred() {
+			return true
+		}
+
 		let isEligibleForCleanUp: Bool?
 
-		if representedObjects?.count == 1, let timelineFeed = representedObjects?.first as? SidebarItem, timelineFeed.defaultReadFilterType == .alwaysRead {
+		if alwaysHidesReadArticles {
 			isEligibleForCleanUp = true
 		} else {
 			isEligibleForCleanUp = isReadFiltered
@@ -66,7 +94,6 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	var representedObjects: [AnyObject]? {
 		didSet {
 			if !representedObjectArraysAreEqual(oldValue, representedObjects) {
-				seedReadFilterForFolders()
 				unreadCount = 0
 
 				selectionDidChange(nil)
@@ -84,8 +111,8 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	var windowState: TimelineWindowState {
-		let readArticlesFilterStateKeys = readFilterEnabledTable.keys.compactMap { $0.userInfo }
-		let readArticlesFilterStateValues = readFilterEnabledTable.values.compactMap( { $0 })
+		let readArticlesFilterStateKeys = legacyReadArticlesFilterState?.readArticlesFilterStateKeys ?? []
+		let readArticlesFilterStateValues = legacyReadArticlesFilterState?.readArticlesFilterStateValues ?? []
 
 		if selectedArticles.count == 1 {
 			let path = selectedArticles.first!.pathUserInfo
@@ -261,13 +288,6 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			}
 		}
 	}
-	private var feedNameAndDateAboveTitle = AppDefaults.timelineFeedNameAndDateAboveTitle {
-		didSet {
-			if feedNameAndDateAboveTitle != oldValue {
-				cellAppearanceSettingDidChange()
-			}
-		}
-	}
 	private var fadesReadArticles = AppDefaults.timelineFadeReadArticles {
 		didSet {
 			if fadesReadArticles != oldValue {
@@ -323,9 +343,9 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		textSize = AppDefaults.timelineTextSize
 		numberOfLines = AppDefaults.timelineNumberOfLines
 		showFullTitles = AppDefaults.timelineShowFullTitles
-		feedNameAndDateAboveTitle = AppDefaults.timelineFeedNameAndDateAboveTitle
 		fadesReadArticles = AppDefaults.timelineFadeReadArticles
 		markReadBehavior = AppDefaults.markReadBehavior
+		placesHidingReadArticles = AppDefaults.placesHidingReadArticles
 		updateGridStyle()
 		thumbnailsDisplay = AppDefaults.timelineThumbnailsDisplay
 		updateCellAppearances()
@@ -337,7 +357,10 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		tableView.keyboardDelegate = keyboardDelegate
 		tableView.rowHeightDelegate = self
 		tableView.style = .inset
-		tableView.gridColor = .separatorColor
+		tableView.gridColor = TimelineColors.separator
+		tableView.backgroundColor = TimelineColors.background
+		// The same color shows when scrolling past either end.
+		tableView.enclosingScrollView?.backgroundColor = TimelineColors.background
 
 		standardColumn = tableView.tableColumns.first
 		configureTableView(for: layout)
@@ -365,9 +388,9 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineTextSizeDidChange(_:)), name: .timelineTextSizeDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineNumberOfLinesDidChange(_:)), name: .timelineNumberOfLinesDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
-			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleMarkReadBehaviorDidChange(_:)), name: .markReadBehaviorDidChange, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(handleHideReadArticlesDidChange(_:)), name: .hideReadArticlesDidChange, object: nil)
 			if let scrollView = tableView.enclosingScrollView {
 				NotificationCenter.default.addObserver(self, selector: #selector(handleBoundsDidChange(_:)), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
 				NotificationCenter.default.addObserver(self, selector: #selector(handleWillStartLiveScroll(_:)), name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
@@ -407,12 +430,15 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	func markAllAsReadInTimeline(_ articlesToMark: [Article], completion: (() -> Void)? = nil) {
 		let articleKeys = articlesToMark.articleIdentityKeys()
 		let markedRepresentedObjects = representedObjects
-		// A selection that isn’t being marked isn’t removed, so undo has nothing to restore.
-		let markedSelectedArticles = selectedArticles.contains { articleKeys.contains(ArticleIdentityKey($0)) } ? selectedArticles : []
+		// Decided once, so removal and undo agree.
+		let keepsSelectedArticles = AppDefaults.timelineKeepSelectedArticles
+		// A selection that isn’t removed gives undo nothing to restore.
+		let removesSelectedArticles = !keepsSelectedArticles && selectedArticles.contains { articleKeys.contains(ArticleIdentityKey($0)) }
+		let markedSelectedArticles = removesSelectedArticles ? selectedArticles : []
 
 		let didMark: (Bool) -> Void = { [weak self] markedAsRead in
 			if markedAsRead {
-				self?.removeArticlesHiddenByReadFilter(among: articleKeys, representedObjects: markedRepresentedObjects)
+				self?.removeArticlesHiddenByReadFilter(among: articleKeys, representedObjects: markedRepresentedObjects, keepingSelectedArticles: keepsSelectedArticles)
 			} else {
 				self?.restoreArticlesToTimeline(selecting: markedSelectedArticles, representedObjects: markedRepresentedObjects)
 			}
@@ -433,6 +459,15 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		return selectedArticles.canMarkAllAsRead()
 	}
 
+	/// The x position, in `view`’s coordinates, of the cells’ unread indicator’s leading edge. Nil when there are no rows to measure.
+	func unreadIndicatorLeadingEdge(in view: NSView) -> CGFloat? {
+		guard isViewLoaded, tableView.numberOfRows > 0 else {
+			return nil
+		}
+		let cellOriginX = tableView.frameOfCell(atColumn: 0, row: 0).minX
+		return view.convert(NSPoint(x: cellOriginX + cellAppearance.cellPadding.left, y: 0), from: tableView).x
+	}
+
 	func representsThisObjectOnly(_ object: AnyObject) -> Bool {
 		guard let representedObjects = representedObjects else {
 			return false
@@ -444,49 +479,12 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	func cleanUp() {
-		performBlockAndRestoreSelection {
-			fetchAndReplaceArticlesSync()
-		}
-	}
-
-	func toggleReadFilter() {
-		guard let filter = isReadFiltered,
-			  let sidebarItemID = (representedObjects?.first as? SidebarItem)?.sidebarItemID else {
-			return
-		}
-		if filter {
-			noteSidebarItemShowsReadArticles(sidebarItemID)
-		} else {
-			noteSidebarItemHidesReadArticles(sidebarItemID)
-		}
-		delegate?.timelineInvalidatedRestorationState(self)
-		performBlockAndRestoreSelection {
-			fetchAndReplaceArticlesSync()
-		}
+		fetchAndReplaceApplyingFiltersSync()
 	}
 
 	// MARK: State Restoration
 
-	private func noteSidebarItemHidesReadArticles(_ sidebarItemID: SidebarItemIdentifier) {
-		readFilterEnabledTable[sidebarItemID] = true
-	}
-
-	private func noteSidebarItemShowsReadArticles(_ sidebarItemID: SidebarItemIdentifier) {
-		readFilterEnabledTable[sidebarItemID] = false
-	}
-
 	func restoreState(from state: TimelineWindowState) {
-		for i in 0..<state.readArticlesFilterStateKeys.count {
-			if let sidebarItemID = SidebarItemIdentifier(userInfo: state.readArticlesFilterStateKeys[i]) {
-				let hidesReadArticles = state.readArticlesFilterStateValues[i]
-				if hidesReadArticles {
-					noteSidebarItemHidesReadArticles(sidebarItemID)
-				} else {
-					noteSidebarItemShowsReadArticles(sidebarItemID)
-				}
-			}
-		}
-
 		if let selectedAccountID = state.selectedAccountID,
 		   let account = AccountManager.shared.existingAccount(accountID: selectedAccountID),
 		   let selectedArticleID = state.selectedArticleID {
@@ -777,14 +775,8 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		guard let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String> else {
 			return
 		}
-		if representedObjectsIsStarredFeed(), let account = note.object as? Account, let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool {
-			if starred {
-				queueFetchAndMergeArticles()
-			} else {
-				// An unstar from another device isn’t an action here, so the selected article stays.
-				let isFromSyncService = note.userInfo?[Account.UserInfoKey.isFromSyncService] as? Bool ?? false
-				removeUnstarredArticles(articleIDs, accountID: account.accountID, keepingSelectedArticles: isFromSyncService)
-			}
+		if representedObjectsIsStarredFeed(), let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool, starred {
+			queueFetchAndMergeArticles()
 		}
 		reloadVisibleCells(for: articleIDs)
 		updateUnreadCount()
@@ -898,16 +890,16 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		showFullTitles = AppDefaults.timelineShowFullTitles
 	}
 
-	@objc func handleTimelineFeedNameAndDateAboveTitleDidChange(_ notification: Notification) {
-		feedNameAndDateAboveTitle = AppDefaults.timelineFeedNameAndDateAboveTitle
-	}
-
 	@objc func handleTimelineFadeReadArticlesDidChange(_ notification: Notification) {
 		fadesReadArticles = AppDefaults.timelineFadeReadArticles
 	}
 
 	@objc func handleMarkReadBehaviorDidChange(_ notification: Notification) {
 		markReadBehavior = AppDefaults.markReadBehavior
+	}
+
+	@objc func handleHideReadArticlesDidChange(_ notification: Notification) {
+		placesHidingReadArticles = AppDefaults.placesHidingReadArticles
 	}
 
 	@objc func handleBoundsDidChange(_ notification: Notification) {
@@ -1399,11 +1391,17 @@ extension TimelineViewController: TimelineTableViewRowHeightDelegate {
 
 extension TimelineViewController: NSTableViewDelegate {
 	private static let rowViewIdentifier = NSUserInterfaceItemIdentifier(rawValue: "timelineRow")
+	private static let columnRowViewIdentifier = NSUserInterfaceItemIdentifier(rawValue: "timelineColumnRow")
 
 	func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
 		if layout == .column {
-			// The standard row view suits column layout. TimelineTableRowView only knows the standard cell.
-			return nil
+			// TimelineTableRowView only knows the standard cell, so column layout gets only the muted selection.
+			if let reusedRowView = tableView.makeView(withIdentifier: TimelineViewController.columnRowViewIdentifier, owner: nil) as? CustomSelectionTableRowView {
+				return reusedRowView
+			}
+			let rowView = CustomSelectionTableRowView()
+			rowView.identifier = TimelineViewController.columnRowViewIdentifier
+			return rowView
 		}
 		let rowView: TimelineTableRowView
 		if let reusedRowView = tableView.makeView(withIdentifier: TimelineViewController.rowViewIdentifier, owner: nil) as? TimelineTableRowView {
@@ -1693,39 +1691,28 @@ private extension TimelineViewController {
 		fetchAndReplaceArticlesAsync(preservingSelection: true)
 	}
 
-	func removeUnstarredArticles(_ articleIDs: Set<String>, accountID: String, keepingSelectedArticles: Bool) {
-		let keptArticleKeys = keepingSelectedArticles ? selectedArticleKeys() : Set<ArticleIdentityKey>()
-		let remainingArticles = articles.filter { article in
-			article.status.starred || article.accountID != accountID || !articleIDs.contains(article.articleID) || keptArticleKeys.contains(ArticleIdentityKey(article))
-		}
-		guard remainingArticles.count != articles.count else {
-			return
-		}
-		performBlockAndRestoreSelection {
-			articles = remainingArticles
-		}
-	}
-
 	// Marking one feed read shouldn’t make another feed’s already-read rows disappear.
-	func removeArticlesHiddenByReadFilter(among articleKeys: Set<ArticleIdentityKey>, representedObjects markedRepresentedObjects: [AnyObject]?) {
+	func removeArticlesHiddenByReadFilter(among articleKeys: Set<ArticleIdentityKey>, representedObjects markedRepresentedObjects: [AnyObject]?, keepingSelectedArticles: Bool) {
 		// If the timeline moved on, it’s not the one the user acted on.
 		guard isReadFiltered == true, representedObjectArraysAreEqual(markedRepresentedObjects, representedObjects) else {
 			return
 		}
 
+		let keptArticleKeys = keepingSelectedArticles ? selectedArticleKeys() : Set<ArticleIdentityKey>()
 		let remainingArticles = articles.filter { article in
-			!article.status.read || !articleKeys.contains(ArticleIdentityKey(article))
+			let articleKey = ArticleIdentityKey(article)
+			return !article.status.read || !articleKeys.contains(articleKey) || keptArticleKeys.contains(articleKey)
 		}
 		guard remainingArticles.count != articles.count else {
 			return
 		}
-		performBlockAndRestoreSelection {
+		performBlockAndRestoreOrAdvanceSelection {
 			articles = remainingArticles
 		}
 	}
 
-	// Cleanup dropped these articles, so fetching is the only way to get the rows back.
-	// Articles that were selected come back selected, unless the user has since selected something else.
+	// Cleanup dropped the marked articles, so fetching is the only way to get the rows back.
+	// Articles that were selected come back selected, unless something else is selected now.
 	func restoreArticlesToTimeline(selecting articlesToSelect: [Article], representedObjects markedRepresentedObjects: [AnyObject]?) {
 		guard isReadFiltered == true else {
 			return
@@ -1863,6 +1850,22 @@ private extension TimelineViewController {
 		restoreSelection(savedSelection, markingShrunkSelectionRead: true)
 	}
 
+	// When the block removes every selected article, selects the next article, so the user keeps a place in the list.
+	func performBlockAndRestoreOrAdvanceSelection(_ block: (() -> Void)) {
+		let savedSelection = selectedArticleKeys()
+		let oldArticles = articles
+		isRestoringSelection = true
+		block()
+
+		guard let nextArticle = oldArticles.nextArticle(afterRemoved: savedSelection, in: articles) else {
+			restoreSelection(savedSelection, markingShrunkSelectionRead: true)
+			return
+		}
+		restoreSelection([ArticleIdentityKey(nextArticle)], markingShrunkSelectionRead: false)
+		// The article view now shows this article, so it’s marked read like a user selection.
+		markSingleSelectedArticleReadIfNeeded()
+	}
+
 	func rows(for articleID: String) -> [Int]? {
 		updateArticleRowMapIfNeeded()
 		return articleRowMap[articleID]
@@ -1939,8 +1942,8 @@ private extension TimelineViewController {
 
 	private func updateCellAppearances() {
 		let iconSize = AppDefaults.timelineIconSize
-		cellAppearance = TimelineCellAppearance(showIcon: false, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsLargeThumbnails: thumbnailsDisplay == .large)
-		cellAppearanceWithIcon = TimelineCellAppearance(showIcon: true, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsLargeThumbnails: thumbnailsDisplay == .large)
+		cellAppearance = TimelineCellAppearance(showIcon: false, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, showsLargeThumbnails: thumbnailsDisplay == .large)
+		cellAppearanceWithIcon = TimelineCellAppearance(showIcon: true, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, showsLargeThumbnails: thumbnailsDisplay == .large)
 	}
 
 	private func cellAppearanceSettingDidChange() {
@@ -1972,6 +1975,22 @@ private extension TimelineViewController {
 
 		let fetchedArticles = fetchUnsortedArticlesSync(for: representedObjects)
 		replaceArticles(with: fetchedArticles)
+	}
+
+	func fetchAndReplaceApplyingFiltersSync() {
+		guard let representedObjects else {
+			return
+		}
+		var updatedArticles = fetchUnsortedArticlesSync(for: representedObjects)
+		if AppDefaults.timelineKeepSelectedArticles {
+			let fetchedArticleKeys = updatedArticles.articleIdentityKeys()
+			for article in selectedArticles where !fetchedArticleKeys.contains(ArticleIdentityKey(article)) {
+				updatedArticles.insert(article)
+			}
+		}
+		performBlockAndRestoreOrAdvanceSelection {
+			replaceArticles(with: updatedArticles)
+		}
 	}
 
 	func fetchAndReplaceArticlesAsync(preservingSelection: Bool = false) {
@@ -2019,8 +2038,9 @@ private extension TimelineViewController {
 		}
 
 		var fetchedArticles = Set<Article>()
+		let placesHidingReadArticles = AppDefaults.placesHidingReadArticles
 		for fetchers in fetchers {
-			if (fetchers as? SidebarItem)?.readFiltered(readFilterEnabledTable: readFilterEnabledTable) ?? true {
+			if (fetchers as? SidebarItem)?.hidesReadArticles(placesHidingReadArticles: placesHidingReadArticles) ?? true {
 				let articles = fetchers.fetchUnreadArticles()
 				fetchedArticles.formUnion(articles)
 			} else {
@@ -2037,7 +2057,7 @@ private extension TimelineViewController {
 		precondition(Thread.isMainThread)
 		cancelPendingAsyncFetches()
 		let fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
-		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, readFilterEnabledTable: readFilterEnabledTable, fetchers: fetchers, findsThumbnailURLs: thumbnailMode != nil) { [weak self] (articles, operation) in
+		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, placesHidingReadArticles: AppDefaults.placesHidingReadArticles, fetchers: fetchers, findsThumbnailURLs: thumbnailMode != nil) { [weak self] (articles, operation) in
 			precondition(Thread.isMainThread)
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
 				return
@@ -2105,17 +2125,19 @@ private extension TimelineViewController {
 		return representedObjects?.contains(where: { $0 is Folder }) ?? false
 	}
 
-	func seedReadFilterForFolders() {
+	var representedPlaces: Set<HideReadArticlesPlace> {
 		guard let representedObjects else {
-			return
+			return Set<HideReadArticlesPlace>()
 		}
-		for object in representedObjects {
-			guard let folder = object as? Folder, let sidebarItemID = folder.sidebarItemID else {
-				continue
-			}
-			if readFilterEnabledTable[sidebarItemID] == nil {
-				readFilterEnabledTable[sidebarItemID] = true
-			}
+		return Set(representedObjects.compactMap { ($0 as? SidebarItem)?.hideReadArticlesPlace })
+	}
+
+	func hideReadArticlesSettingDidChange() {
+		if view.window == nil {
+			// Search results are showing instead. Keep the selection, since advancing it would mark an unseen article read.
+			fetchAndReplacePreservingSelectionAsync()
+		} else {
+			fetchAndReplaceApplyingFiltersSync()
 		}
 	}
 

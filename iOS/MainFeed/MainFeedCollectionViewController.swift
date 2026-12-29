@@ -28,12 +28,17 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	@IBOutlet var filterButton: UIBarButtonItem!
 	@IBOutlet var addNewItemButton: UIBarButtonItem! {
 		didSet {
-			addNewItemButton.target = self
-			addNewItemButton.action = #selector(MainFeedCollectionViewController.add(_:))
+			let addMenuItems = UIDeferredMenuElement.uncached { [weak self] completion in
+				completion(self?.addMenuActions() ?? [])
+			}
+			addNewItemButton.menu = UIMenu(children: [addMenuItems])
 		}
 	}
 
 	private static let logger = Logger(subsystem: Logger.nnwSubsystem, category: "MainFeedCollectionViewController")
+	private static let grayUnreadFeedIcon = symbolIcon(Assets.Images.unreadFeed, color: TimelineUnreadIndicator.grayColor)
+	private static let mutedUnreadFeedIcon = symbolIcon(Assets.Images.unreadFeed, color: SelectionColor.mutedAccentMark)
+	private static let mutedFolderIcon = symbolIcon(Assets.Images.mainFolder, color: SelectionColor.mutedAccentMark)
 
 	private let keyboardManager = KeyboardManager(type: .sidebar)
 	override var keyCommands: [UIKeyCommand]? {
@@ -209,6 +214,8 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleFeedIconImageDidChange(_:)), name: .feedIconImageDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleGrayscaleIconsDidChange(_:)), name: .grayscaleIconsDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleSelectionColorDidChange(_:)), name: .selectionColorDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineUnreadIndicatorDidChange(_:)), name: .timelineUnreadIndicatorDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(feedSettingDidChange(_:)), name: .feedSettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarShowsIconsDidChange(_:)), name: .sidebarShowsIconsDidChange, object: nil)
@@ -699,8 +706,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 			setFilterButtonToInactive()
 		}
 		addNewItemButton?.isEnabled = !AccountManager.shared.activeAccounts.isEmpty
-
-		configureContextMenu()
 	}
 
 	func updateFeedSelection(animations: Animations) {
@@ -755,36 +760,51 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		}
 	}
 
-	func configureIcon(_ cell: MainFeedCollectionViewCell, sidebarItem: SidebarItem) {
-		guard let sidebarItemID = sidebarItem.sidebarItemID else {
-			return
+	private static func symbolIcon(_ iconImage: IconImage, color: UIColor) -> IconImage {
+		IconImage(iconImage.image, isSymbol: true, isBackgroundSuppressed: true, preferredColor: color)
+	}
+
+	private func iconImage(for sidebarItem: SidebarItem) -> IconImage? {
+		// The All Unread icon matches a gray unread indicator.
+		if sidebarItem is UnreadFeed, AppDefaults.timelineUnreadIndicator == .gray {
+			return Self.grayUnreadFeedIcon
 		}
-		cell.iconImage = IconImageCache.shared.imageFor(sidebarItemID)
+		if AppDefaults.selectionColor == .mutedAccentColor, !AppDefaults.grayscaleIcons {
+			if sidebarItem is UnreadFeed {
+				return Self.mutedUnreadFeedIcon
+			}
+			if sidebarItem is Folder {
+				return Self.mutedFolderIcon
+			}
+		}
+		guard let sidebarItemID = sidebarItem.sidebarItemID else {
+			return nil
+		}
+		return IconImageCache.shared.imageFor(sidebarItemID)
+	}
+
+	func configureIcon(_ cell: MainFeedCollectionViewCell, sidebarItem: SidebarItem) {
+		cell.iconImage = iconImage(for: sidebarItem)
 	}
 
 	func configureIcon(_ cell: MainFeedCollectionViewFolderCell, sidebarItem: SidebarItem) {
-		guard let sidebarItemID = sidebarItem.sidebarItemID else {
-			return
-		}
-		cell.iconImage = IconImageCache.shared.imageFor(sidebarItemID)
+		cell.iconImage = iconImage(for: sidebarItem)
 	}
 
 	func configureIcon(_ cell: MainFeedCollectionViewCell, _ indexPath: IndexPath) {
 		guard let sidebarItemNode = dataSource.itemIdentifier(for: indexPath),
-			  let sidebarItem = sidebarItemNode.node.representedObject as? SidebarItem,
-			  let sidebarItemID = sidebarItem.sidebarItemID else {
+			  let sidebarItem = sidebarItemNode.node.representedObject as? SidebarItem else {
 			return
 		}
-		cell.iconImage = IconImageCache.shared.imageFor(sidebarItemID)
+		cell.iconImage = iconImage(for: sidebarItem)
 	}
 
 	func configureIcon(_ cell: MainFeedCollectionViewFolderCell, _ indexPath: IndexPath) {
 		guard let sidebarItemNode = dataSource.itemIdentifier(for: indexPath),
-			  let sidebarItem = sidebarItemNode.node.representedObject as? SidebarItem,
-			  let sidebarItemID = sidebarItem.sidebarItemID else {
+			  let sidebarItem = sidebarItemNode.node.representedObject as? SidebarItem else {
 			return
 		}
-		cell.iconImage = IconImageCache.shared.imageFor(sidebarItemID)
+		cell.iconImage = iconImage(for: sidebarItem)
 	}
 
 	func configureCellsForRepresentedObject(_ representedObject: AnyObject) {
@@ -902,6 +922,28 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		enqueueSidebarUpdate(.reload(items), completion: completion)
 	}
 
+	private func addMenuActions() -> [UIMenuElement] {
+		var actions = [UIMenuElement]()
+
+		let addFeedActionTitle = NSLocalizedString("Add Feed", comment: "Add Feed")
+		let addFeedAction = UIAction(title: addFeedActionTitle, image: Assets.Images.plus) { [weak self] _ in
+			self?.coordinator.showAddFeed()
+		}
+		actions.append(addFeedAction)
+
+		let anyActiveAccountSupportsFolders = AccountManager.shared.activeAccounts.contains { !$0.behaviors.contains(.disallowFolderManagement) }
+		if anyActiveAccountSupportsFolders {
+			let addFolderActionTitle = NSLocalizedString("Add Folder", comment: "Add Folder")
+			let addFolderAction = UIAction(title: addFolderActionTitle, image: Assets.Images.folderOutlinePlus) { [weak self] _ in
+				self?.coordinator.showAddFolder()
+			}
+			actions.append(addFolderAction)
+		}
+
+		// The menu opens upward from the bottom toolbar, putting the first item nearest the button.
+		return actions.reversed()
+	}
+
 	func setFilterButtonToActive() {
 		filterButton.tintColor = Assets.Colors.primaryAccent
 		filterButton?.accLabelText = NSLocalizedString("Selected - Filter Read Feeds", comment: "Selected - Filter Read Feeds")
@@ -959,6 +1001,16 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		reconfigureItems(dataSource.snapshot().itemIdentifiers)
 	}
 
+	@objc func handleSelectionColorDidChange(_ notification: Notification) {
+		// Only realized cells are reconfigured. Others pick up the setting when dequeued.
+		reconfigureItems(dataSource.snapshot().itemIdentifiers)
+	}
+
+	@objc func handleTimelineUnreadIndicatorDidChange(_ notification: Notification) {
+		// Only realized cells are reconfigured. Others pick up the setting when dequeued.
+		reconfigureItems(dataSource.snapshot().itemIdentifiers)
+	}
+
 	@objc func handleGrayscaleIconsDidChange(_ notification: Notification) {
 		// Only realized cells are reconfigured. Others pick up the setting when dequeued.
 		reconfigureItems(dataSource.snapshot().itemIdentifiers)
@@ -982,33 +1034,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 	// MARK: - Actions
 
-	@objc func configureContextMenu(_: Any? = nil) {
-		/*
-			Context Menu Order:
-			1. Add Feed
-			2. Add Folder
-		*/
-
-		var menuItems: [UIAction] = []
-
-		let addFeedActionTitle = NSLocalizedString("Add Feed", comment: "Add Feed")
-		let addFeedAction = UIAction(title: addFeedActionTitle, image: Assets.Images.plus) { _ in
-			self.coordinator.showAddFeed()
-		}
-		menuItems.append(addFeedAction)
-
-		let addFolderActionTitle = NSLocalizedString("Add Folder", comment: "Add Folder")
-		let addFolderAction = UIAction(title: addFolderActionTitle, image: Assets.Images.folderOutlinePlus) { _ in
-			self.coordinator.showAddFolder()
-		}
-
-		menuItems.append(addFolderAction)
-
-		let contextMenu = UIMenu(title: "", image: nil, identifier: nil, options: [], children: menuItems.reversed())
-
-		self.addNewItemButton.menu = contextMenu
-	}
-
 	@objc func refreshAccounts(_ sender: Any) {
 		collectionView.refreshControl?.endRefreshing()
 
@@ -1017,42 +1042,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
 			appDelegate.manualRefresh(errorHandler: ErrorHandler.present(self))
 		}
-	}
-
-	@IBAction func add(_ sender: UIBarButtonItem) {
-		let alertController = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-
-		let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
-		let cancelAction = UIAlertAction(title: cancelTitle, style: .cancel)
-
-		let addFeedActionTitle = NSLocalizedString("Add Feed", comment: "Add Feed")
-		let addFeedAction = UIAlertAction(title: addFeedActionTitle, style: .default) { _ in
-			self.coordinator.showAddFeed()
-		}
-
-		alertController.addAction(addFeedAction)
-
-		let anyActiveAccountSupportsFolders: Bool = {
-			for account in AccountManager.shared.activeAccounts {
-				if !account.behaviors.contains(.disallowFolderManagement) {
-					return true
-				}
-			}
-			return false
-		}()
-		if anyActiveAccountSupportsFolders {
-			let addFolderActionTitle = NSLocalizedString("Add Folder", comment: "Add Folder")
-			let addFolderAction = UIAlertAction(title: addFolderActionTitle, style: .default) { _ in
-				self.coordinator.showAddFolder()
-			}
-			alertController.addAction(addFolderAction)
-		}
-
-		alertController.addAction(cancelAction)
-
-		alertController.popoverPresentationController?.barButtonItem = sender
-
-		present(alertController, animated: true)
 	}
 
 	@IBAction func toggleFilter(_ sender: Any) {

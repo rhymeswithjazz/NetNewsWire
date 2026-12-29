@@ -112,15 +112,18 @@ final class MainTimelineCell: UICollectionViewListCell {
 			backgroundConfig.cornerRadius = 0
 		}
 
-		let showsAccentSelection = isActiveSelection(state)
+		let focusedSelectionColor = focusedSelectionColor(state)
+		let active = isActive(state)
 
 		if state.isSwiped {
 			backgroundConfig.backgroundColor = .secondarySystemFill
 		} else if state.isSelected {
-			// When collapsed, keep the standard system selection color from updated(for: state).
-			if isInExpandedSplitView {
-				backgroundConfig.backgroundColor = showsAccentSelection ? Assets.Colors.primaryAccent : .tertiarySystemFill
+			if let focusedSelectionColor {
+				backgroundConfig.backgroundColor = focusedSelectionColor
+			} else if isInExpandedSplitView {
+				backgroundConfig.backgroundColor = .tertiarySystemFill
 			}
+			// Otherwise keep the standard system selection color from updated(for: state).
 		} else {
 			backgroundConfig.backgroundColor = .clear
 		}
@@ -130,9 +133,9 @@ final class MainTimelineCell: UICollectionViewListCell {
 		}
 		backgroundConfiguration = backgroundConfig
 
-		// Text goes white only on the accent background. On gray, labels keep their normal colors.
-		updateColors(active: showsAccentSelection)
-		updateIndicatorView(active: showsAccentSelection)
+		// Text goes white only on a focused selection color. On the system grays, labels keep their normal colors.
+		updateColors(active: active)
+		updateIndicatorView(active: active)
 		updateFading(isSelected: state.isSelected)
 	}
 }
@@ -163,7 +166,6 @@ private extension MainTimelineCell {
 		separatorLeadingConstraint.isActive = true
 		thumbnailView.contentMode = .scaleAspectFit
 		thumbnailView.clipsToBounds = true
-		thumbnailView.layer.cornerRadius = MainTimelineDefaultCellLayout.thumbnailCornerRadius
 		thumbnailView.backgroundColor = Assets.Colors.thumbnailPlaceholder
 		for view in [titleView, summaryView, dateView, feedNameView, iconView, indicatorView, thumbnailView] {
 			contentView.addSubview(view)
@@ -233,6 +235,7 @@ private extension MainTimelineCell {
 		}
 
 		if cellData.showThumbnail {
+			thumbnailView.layer.cornerRadius = cellData.thumbnailsDisplay == .large ? MainTimelineDefaultCellLayout.largeThumbnailCornerRadius : MainTimelineDefaultCellLayout.smallThumbnailCornerRadius
 			setThumbnailImage(cellData.thumbnail)
 			thumbnailView.isHidden = false
 		} else {
@@ -240,7 +243,7 @@ private extension MainTimelineCell {
 			thumbnailView.isHidden = true
 		}
 
-		let active = isActiveSelection(configurationState)
+		let active = isActive(configurationState)
 		updateColors(active: active)
 		updateIndicatorView(active: active)
 		updateFading(isSelected: configurationState.isSelected)
@@ -248,9 +251,9 @@ private extension MainTimelineCell {
 		setNeedsLayout()
 	}
 
-	/// Matches the feeds list: accent background (and white text) when the timeline is first responder, gray otherwise.
-	func isActiveSelection(_ state: UICellConfigurationState) -> Bool {
-		state.isSelected && isInExpandedSplitView && enclosingViewController?.isFirstResponder == true
+	/// Whether text and the indicator are white. A swiped row has a gray background, even when selected.
+	func isActive(_ state: UICellConfigurationState) -> Bool {
+		!state.isSwiped && focusedSelectionColor(state) != nil
 	}
 
 	func updateColors(active: Bool) {
@@ -269,9 +272,9 @@ private extension MainTimelineCell {
 			indicatorView.iconImage = Assets.Images.starredFeed
 			indicatorView.tintColor = active ? .white : Assets.Colors.star
 			indicatorView.isHidden = false
-		} else if !cellData.read {
+		} else if !cellData.read, let unreadColor = AppDefaults.timelineUnreadIndicator.color {
 			indicatorView.iconImage = Assets.Images.unreadCellIndicator
-			indicatorView.tintColor = active ? .white : Assets.Colors.secondaryAccent
+			indicatorView.tintColor = active ? .white : unreadColor
 			indicatorView.isHidden = false
 		} else {
 			indicatorView.isHidden = true

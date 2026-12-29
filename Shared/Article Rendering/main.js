@@ -56,9 +56,13 @@ function stripStyles() {
 	// Removing "background" and "font" will also remove properties that would be reflected in them, e.g., "background-color" and "font-family"
 	// The stylesheet forces images to height: auto, so an author aspect-ratio box can't be filled by its image — content after the box overlaps the overflowing image.
 	// Iframes keep their aspect-ratio: without it an iframe with no pixel height collapses to the default 150px.
+	// An image's transform, such as a scale meant for a cropping frame in the site's stylesheet, makes it spill over neighboring content.
 	document.getElementsByTagName("body")[0].querySelectorAll("[style]").forEach(element => {
 		const isIframe = element.tagName === "IFRAME";
 		stripStylesFromElement(element, isIframe ? ["color", "background", "font", "max-width", "max-height", "position"] : ["color", "background", "font", "max-width", "max-height", "position", "aspect-ratio"]);
+		if (element.tagName === "IMG") {
+			stripStylesFromElement(element, ["transform"]);
+		}
 	});
 }
 
@@ -99,6 +103,20 @@ function convertImgSrc() {
 			element.src = element.getAttribute("data-canonical-src")
 		} else if (!element.hasAttribute("data-nnw-src") && !/^[a-z]+\:\/\//i.test(element.src)) {
 			element.src = new URL(element.src, document.baseURI).href;
+		}
+	});
+}
+
+// WordPress adds sizes="auto, …" to lazy-loaded images. WebKit’s built-in stylesheet gives such images
+// contain: size !important with a 300×150 intrinsic size, which our stylesheet can’t override —
+// the image fills the column width but is only 150px tall.
+function removeAutoSizes() {
+	document.querySelectorAll("img[sizes]").forEach(element => {
+		const sizes = element.getAttribute("sizes").replace(/^\s*auto\s*(,\s*)?/i, "");
+		if (sizes.length === 0) {
+			element.removeAttribute("sizes");
+		} else {
+			element.setAttribute("sizes", sizes);
 		}
 	});
 }
@@ -290,6 +308,17 @@ function sizeTailwindSVGs() {
 	});
 }
 
+// An SVG in a link or button with no width or height is almost always an icon. Without the site's
+// stylesheet it would render at full column width, so size it like text.
+function sizeIconSVGs() {
+	document.querySelectorAll(":is(.articleBody, .article-body) :is(a, button) svg").forEach(svg => {
+		if (svg.hasAttribute("width") || svg.hasAttribute("height") || svg.style.width || svg.style.height || svg.closest(".twemoji")) {
+			return;
+		}
+		svg.classList.add("nnw-icon");
+	});
+}
+
 function removeWpSmiley() {
 	for (const img of document.querySelectorAll("img.wp-smiley[alt]")) {
 		 img.parentNode.replaceChild(document.createTextNode(img.alt), img);
@@ -309,7 +338,9 @@ function processPage() {
 	wrapTables();
 	inlineVideos();
 	sizeTailwindSVGs();
+	sizeIconSVGs();
 	constrainBodyRelativeIframes();
+	removeAutoSizes();
 	convertImgSrc();
 	flattenPreElements();
 	styleLocalFootnotes();

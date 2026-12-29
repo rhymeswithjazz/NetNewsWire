@@ -41,6 +41,7 @@ final class TimelineTableCellView: NSTableCellView {
 	var cellData: TimelineCellData! {
 		didSet {
 			updateSubviews()
+			updateSummaryColor()
 		}
 	}
 
@@ -58,6 +59,7 @@ final class TimelineTableCellView: NSTableCellView {
 		didSet {
 			unreadIndicatorView.isEmphasized = isEmphasized
 			updateStarView()
+			updateSummaryColor()
 		}
 	}
 
@@ -65,6 +67,7 @@ final class TimelineTableCellView: NSTableCellView {
 		didSet {
 			unreadIndicatorView.isSelected = isSelected
 			updateStarView()
+			updateSummaryColor()
 		}
 	}
 
@@ -177,13 +180,19 @@ private extension TimelineTableCellView {
 		textView.textColor = NSColor.labelColor
 	}
 
+	/// Darker for unread articles, except on a focused selection, where the system color turns light.
+	func updateSummaryColor() {
+		let isRead = cellData?.read ?? false
+		summaryView.textColor = (isRead || (isSelected && isEmphasized)) ? .secondaryLabelColor : TimelineColors.unreadSummary
+	}
+
 	func updateTextFieldFonts() {
 
 		feedNameView.font = cellAppearance.feedNameFont
 		dateView.font = cellAppearance.dateFont
 		titleView.font = cellAppearance.titleFont
 		summaryView.font = cellAppearance.textFont
-		textView.font = cellAppearance.textOnlyFont
+		textView.font = cellAppearance.textFont
 	}
 
 	func addSubviewAtInit(_ view: NSView, hidden: Bool) {

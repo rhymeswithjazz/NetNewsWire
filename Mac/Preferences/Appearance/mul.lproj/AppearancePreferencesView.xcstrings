@@ -10,12 +10,6 @@
             "state" : "new",
             "value" : "Extra Extra Large"
           }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Extra extra grande"
-          }
         }
       }
     },
@@ -76,12 +70,6 @@
             "state" : "new",
             "value" : "Large"
           }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grande"
-          }
         }
       }
     },
@@ -106,12 +94,6 @@
             "state" : "new",
             "value" : "Medium"
           }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mediano"
-          }
         }
       }
     },
@@ -123,12 +105,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Article Theme:"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tema del artículo:"
           }
         }
       }
@@ -154,12 +130,6 @@
             "state" : "new",
             "value" : "Extra Large"
           }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Extra grande"
-          }
         }
       }
     },
@@ -171,12 +141,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Small"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pequeño"
           }
         }
       }
@@ -229,6 +193,18 @@
         }
       }
     },
+    "sbL-bK-0c1.title" : {
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"Sidebar Background:\"; ObjectID = \"sbL-bK-0c1\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sidebar Background:"
+          }
+        }
+      }
+    },
     "sbL-fI-0c1.title" : {
       "comment" : "Class = \"NSTextFieldCell\"; title = \"Sidebar Icons:\"; ObjectID = \"sbL-fI-0c1\";",
       "extractionState" : "extracted_with_value",
@@ -261,6 +237,66 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Sidebar Text Size:"
+          }
+        }
+      }
+    },
+    "sbM-bK-0m0.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"System\"; ObjectID = \"sbM-bK-0m0\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "System"
+          }
+        }
+      }
+    },
+    "sbM-bK-0m1.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Solid Gray\"; ObjectID = \"sbM-bK-0m1\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Solid Gray"
+          }
+        }
+      }
+    },
+    "sbM-bK-0m2.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Nice Blue\"; ObjectID = \"sbM-bK-0m2\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nice Blue"
+          }
+        }
+      }
+    },
+    "sbM-bK-0m3.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Slate\"; ObjectID = \"sbM-bK-0m3\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Slate"
+          }
+        }
+      }
+    },
+    "sbM-bK-0m4.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Ink\"; ObjectID = \"sbM-bK-0m4\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ink"
           }
         }
       }
@@ -337,6 +373,54 @@
         }
       }
     },
+    "slL-cL-0c1.title" : {
+      "comment" : "Class = \"NSTextFieldCell\"; title = \"Selection Color:\"; ObjectID = \"slL-cL-0c1\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Selection Color:"
+          }
+        }
+      }
+    },
+    "slM-cL-0m0.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Accent Color\"; ObjectID = \"slM-cL-0m0\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Accent Color"
+          }
+        }
+      }
+    },
+    "slM-cL-0m1.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Muted Accent Color\"; ObjectID = \"slM-cL-0m1\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Muted Accent Color"
+          }
+        }
+      }
+    },
+    "slM-cL-0m2.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Gray\"; ObjectID = \"slM-cL-0m2\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Gray"
+          }
+        }
+      }
+    },
     "xQu-QV-91i.title" : {
       "comment" : "Class = \"NSTextFieldCell\"; title = \"Article Text Size:\"; ObjectID = \"xQu-QV-91i\";",
       "extractionState" : "extracted_with_value",
@@ -345,12 +429,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Article Text Size:"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tamaño del texto:"
           }
         }
       }
@@ -363,12 +441,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Open Themes Folder"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir carpeta de temas"
           }
         }
       }

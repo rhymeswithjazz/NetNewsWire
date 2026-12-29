@@ -22,12 +22,15 @@ enum AppDefaults {
 		static let addFeedFolderName = "addFeedFolderName"
 		static let addFolderAccountID = "addFolderAccountID"
 		static let currentThemeName = "currentThemeName"
+		static let didSwitchDefaultThemeToEvergreen = "didSwitchDefaultThemeToEvergreen"
 		static let articleContentJavascriptEnabled = "articleContentJavascriptEnabled"
 		static let unreadCountDisplay = "unreadCountDisplay"
 		static let markReadBehavior = "markReadBehavior"
 		static let timelineThumbnailsDisplay = "timelineThumbnailsDisplay"
 		static let timelineFeedIconsDisplay = "timelineFeedIconsDisplay"
+		static let timelineUnreadIndicator = "timelineUnreadIndicator"
 		static let userInterfaceColorPalette = "userInterfaceColorPalette"
+		static let selectionColor = "selectionColor"
 		static let sidebarShowsIcons = "sidebarShowsIcons"
 		static let grayscaleIcons = "grayscaleIcons"
 		static let sidebarTextSize = "sidebarTextSize"
@@ -39,20 +42,34 @@ enum AppDefaults {
 		static let timelineNumberOfLines = "timelineNumberOfLines"
 		static let timelineShowFullTitles = "timelineShowFullTitles"
 		static let timelineFadeReadArticles = "timelineFadeReadArticles"
-		static let timelineFeedNameAndDateAboveTitle = "timelineFeedNameAndDateAboveTitle"
+		static let timelineKeepSelectedArticles = "timelineKeepSelectedArticles"
+		static let hideReadArticlesInToday = "hideReadArticlesInToday"
+		static let hideReadArticlesInStarred = "hideReadArticlesInStarred"
+		static let hideReadArticlesInFeeds = "hideReadArticlesInFeeds"
+		static let hideReadArticlesInFolders = "hideReadArticlesInFolders"
+		static let didMigrateHideReadArticles = "didMigrateHideReadArticles"
 	}
 
 	/// Registered by both platforms. Each platform’s registerDefaults adds its own.
 	static var commonRegisteredDefaults: [String: Any] {
-		[
+		// People who first ran the app on or after this date get dots by default instead of unread counts.
+		let unreadCountDotsStartDate = Date(timeIntervalSince1970: 1798482805) // December 28, 2026, 10:33:25 AM Pacific
+		// firstRunDate is nil during the first run, since it’s set after defaults are registered.
+		let isNewUser = (firstRunDate ?? Date()) >= unreadCountDotsStartDate
+		let unreadCountDisplay: UnreadCountDisplay = isNewUser ? .dot : .count
+
+		return [
 			Key.timelineSortDirection: ComparisonResult.orderedDescending.rawValue,
 			Key.timelineGroupByFeed: false,
 			Key.currentThemeName: defaultThemeName,
 			Key.articleContentJavascriptEnabled: true,
+			Key.unreadCountDisplay: unreadCountDisplay.rawValue,
 			Key.markReadBehavior: MarkReadBehavior.selection.rawValue,
 			Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.none.rawValue,
 			Key.timelineFeedIconsDisplay: TimelineFeedIconsDisplay.automatic.rawValue,
+			Key.timelineUnreadIndicator: TimelineUnreadIndicator.accentColor.rawValue,
 			Key.userInterfaceColorPalette: UserInterfaceColorPalette.automatic.rawValue,
+			Key.selectionColor: SelectionColor.defaultColor.rawValue,
 			Key.sidebarShowsIcons: true,
 			Key.grayscaleIcons: false,
 			Key.sidebarTextSize: SidebarTextSize.system.rawValue,
@@ -62,7 +79,11 @@ enum AppDefaults {
 			Key.timelineTextSize: TimelineTextSize.medium.rawValue,
 			Key.timelineShowFullTitles: false,
 			Key.timelineFadeReadArticles: false,
-			Key.timelineFeedNameAndDateAboveTitle: true
+			Key.timelineKeepSelectedArticles: true,
+			Key.hideReadArticlesInToday: false,
+			Key.hideReadArticlesInStarred: false,
+			Key.hideReadArticlesInFeeds: false,
+			Key.hideReadArticlesInFolders: true
 		]
 	}
 
@@ -117,6 +138,16 @@ enum AppDefaults {
 		}
 	}
 
+	/// Default became a new theme. Existing users who were using the old Default switch once to Evergreen, its new name.
+	static var didSwitchDefaultThemeToEvergreen: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.didSwitchDefaultThemeToEvergreen)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.didSwitchDefaultThemeToEvergreen)
+		}
+	}
+
 	static var isArticleContentJavascriptEnabled: Bool {
 		get {
 			UserDefaults.standard.bool(forKey: Key.articleContentJavascriptEnabled)
@@ -167,6 +198,16 @@ enum AppDefaults {
 		}
 	}
 
+	static var timelineUnreadIndicator: TimelineUnreadIndicator {
+		get {
+			TimelineUnreadIndicator(rawValue: UserDefaults.standard.integer(forKey: Key.timelineUnreadIndicator)) ?? .accentColor
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.timelineUnreadIndicator)
+			NotificationCenter.default.post(name: .timelineUnreadIndicatorDidChange, object: nil)
+		}
+	}
+
 	static var userInterfaceColorPalette: UserInterfaceColorPalette {
 		get {
 			UserInterfaceColorPalette(rawValue: UserDefaults.standard.integer(forKey: Key.userInterfaceColorPalette)) ?? .automatic
@@ -174,6 +215,16 @@ enum AppDefaults {
 		set {
 			UserDefaults.standard.set(newValue.rawValue, forKey: Key.userInterfaceColorPalette)
 			NotificationCenter.default.post(name: .userInterfaceColorPaletteDidUpdate, object: nil)
+		}
+	}
+
+	static var selectionColor: SelectionColor {
+		get {
+			SelectionColor(rawValue: UserDefaults.standard.integer(forKey: Key.selectionColor)) ?? .defaultColor
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.selectionColor)
+			NotificationCenter.default.post(name: .selectionColorDidChange, object: nil)
 		}
 	}
 
@@ -291,14 +342,97 @@ enum AppDefaults {
 		}
 	}
 
-	/// The feed name (or author) and date line goes above the title instead of below the text.
-	static var timelineFeedNameAndDateAboveTitle: Bool {
+	static var hideReadArticlesInToday: Bool {
 		get {
-			UserDefaults.standard.bool(forKey: Key.timelineFeedNameAndDateAboveTitle)
+			UserDefaults.standard.bool(forKey: Key.hideReadArticlesInToday)
 		}
 		set {
-			UserDefaults.standard.set(newValue, forKey: Key.timelineFeedNameAndDateAboveTitle)
-			NotificationCenter.default.post(name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
+			UserDefaults.standard.set(newValue, forKey: Key.hideReadArticlesInToday)
+			NotificationCenter.default.post(name: .hideReadArticlesDidChange, object: nil)
+		}
+	}
+
+	static var hideReadArticlesInStarred: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.hideReadArticlesInStarred)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.hideReadArticlesInStarred)
+			NotificationCenter.default.post(name: .hideReadArticlesDidChange, object: nil)
+		}
+	}
+
+	static var hideReadArticlesInFeeds: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.hideReadArticlesInFeeds)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.hideReadArticlesInFeeds)
+			NotificationCenter.default.post(name: .hideReadArticlesDidChange, object: nil)
+		}
+	}
+
+	static var hideReadArticlesInFolders: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.hideReadArticlesInFolders)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.hideReadArticlesInFolders)
+			NotificationCenter.default.post(name: .hideReadArticlesDidChange, object: nil)
+		}
+	}
+
+	static func hidesReadArticles(in place: HideReadArticlesPlace) -> Bool {
+		switch place {
+		case .today:
+			hideReadArticlesInToday
+		case .starred:
+			hideReadArticlesInStarred
+		case .feeds:
+			hideReadArticlesInFeeds
+		case .folders:
+			hideReadArticlesInFolders
+		}
+	}
+
+	static func setHidesReadArticles(_ hidesReadArticles: Bool, in place: HideReadArticlesPlace) {
+		switch place {
+		case .today:
+			hideReadArticlesInToday = hidesReadArticles
+		case .starred:
+			hideReadArticlesInStarred = hidesReadArticles
+		case .feeds:
+			hideReadArticlesInFeeds = hidesReadArticles
+		case .folders:
+			hideReadArticlesInFolders = hidesReadArticles
+		}
+	}
+
+	static func toggleHidesReadArticles(in place: HideReadArticlesPlace) {
+		setHidesReadArticles(!hidesReadArticles(in: place), in: place)
+	}
+
+	static var placesHidingReadArticles: Set<HideReadArticlesPlace> {
+		Set(HideReadArticlesPlace.allCases.filter { hidesReadArticles(in: $0) })
+	}
+
+	static var didMigrateHideReadArticles: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.didMigrateHideReadArticles)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.didMigrateHideReadArticles)
+		}
+	}
+
+	/// Selected articles stay in the timeline when filtering would remove them.
+	static var timelineKeepSelectedArticles: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.timelineKeepSelectedArticles)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.timelineKeepSelectedArticles)
+			NotificationCenter.default.post(name: .timelineKeepSelectedArticlesDidChange, object: nil)
 		}
 	}
 }

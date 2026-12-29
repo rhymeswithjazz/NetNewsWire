@@ -11,10 +11,12 @@ import RSCore
 final class AppearancePreferencesViewController: NSViewController {
 
 	@IBOutlet var appearancePopup: NSPopUpButton?
+	@IBOutlet var selectionColorPopup: NSPopUpButton?
 	@IBOutlet var grayscaleIconsButton: NSButton?
 
 	@IBOutlet var sidebarShowFeedIconsButton: NSButton?
 	@IBOutlet var sidebarTextSizePopup: NSPopUpButton?
+	@IBOutlet var sidebarBackgroundPopup: NSPopUpButton?
 	@IBOutlet var sidebarShowTodayButton: NSButton?
 	@IBOutlet var sidebarShowAllUnreadButton: NSButton?
 	@IBOutlet var sidebarShowStarredButton: NSButton?
@@ -46,9 +48,11 @@ final class AppearancePreferencesViewController: NSViewController {
 	override func viewWillAppear() {
 		super.viewWillAppear()
 		updateAppearancePopup()
+		updateSelectionColorPopup()
 		updateGrayscaleIconsButton()
 		updateSidebarShowIconsButton()
 		updateSidebarTextSizePopup()
+		updateSidebarBackgroundPopup()
 		updateSmartFeedsButtons()
 		updateArticleThemePopup()
 	}
@@ -67,6 +71,10 @@ final class AppearancePreferencesViewController: NSViewController {
 		updateAppearancePopup()
 	}
 
+	@objc func handleSelectionColorDidChange(_ notification: Notification) {
+		updateSelectionColorPopup()
+	}
+
 	@objc func handleGrayscaleIconsDidChange(_ notification: Notification) {
 		updateGrayscaleIconsButton()
 	}
@@ -77,6 +85,10 @@ final class AppearancePreferencesViewController: NSViewController {
 
 	@objc func handleSidebarTextSizeDidChange(_ notification: Notification) {
 		updateSidebarTextSizePopup()
+	}
+
+	@objc func handleSidebarBackgroundDidChange(_ notification: Notification) {
+		updateSidebarBackgroundPopup()
 	}
 
 	@objc func handleSidebarSmartFeedsVisibilityDidChange(_ notification: Notification) {
@@ -92,6 +104,13 @@ final class AppearancePreferencesViewController: NSViewController {
 		AppDefaults.userInterfaceColorPalette = colorPalette
 	}
 
+	@IBAction func selectionColorPopUpDidChange(_ sender: Any) {
+		guard let tag = selectionColorPopup?.selectedTag(), let selectionColor = SelectionColor(rawValue: tag) else {
+			return
+		}
+		AppDefaults.selectionColor = selectionColor
+	}
+
 	@IBAction func grayscaleIconsDidChange(_ sender: NSButton) {
 		AppDefaults.grayscaleIcons = sender.state == .on
 	}
@@ -105,6 +124,13 @@ final class AppearancePreferencesViewController: NSViewController {
 			return
 		}
 		AppDefaults.sidebarTextSize = textSize
+	}
+
+	@IBAction func sidebarBackgroundPopUpDidChange(_ sender: Any) {
+		guard let tag = sidebarBackgroundPopup?.selectedTag(), let sidebarBackground = SidebarBackground(rawValue: tag) else {
+			return
+		}
+		AppDefaults.sidebarBackground = sidebarBackground
 	}
 
 	@IBAction func sidebarShowTodayDidChange(_ sender: NSButton) {
@@ -125,10 +151,10 @@ final class AppearancePreferencesViewController: NSViewController {
 	}
 
 	@IBAction func articleThemePopUpDidChange(_ sender: Any) {
-		guard let menuItem = articleThemePopup?.selectedItem else {
+		guard let themeName = articleThemePopup?.selectedItem?.representedObject as? String else {
 			return
 		}
-		ArticleThemesManager.shared.currentThemeName = menuItem.title
+		ArticleThemesManager.shared.currentThemeName = themeName
 		updateArticleThemePopup()
 	}
 }
@@ -141,9 +167,11 @@ private extension AppearancePreferencesViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleApplicationWillBecomeActive(_:)), name: NSApplication.willBecomeActiveNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleArticleThemeNamesDidChange(_:)), name: .ArticleThemeNamesDidChangeNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUserInterfaceColorPaletteDidUpdate(_:)), name: .userInterfaceColorPaletteDidUpdate, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleSelectionColorDidChange(_:)), name: .selectionColorDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleGrayscaleIconsDidChange(_:)), name: .grayscaleIconsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarShowsIconsDidChange(_:)), name: .sidebarShowsIconsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarTextSizeDidChange(_:)), name: .sidebarTextSizeDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarBackgroundDidChange(_:)), name: .sidebarBackgroundDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarSmartFeedsVisibilityDidChange(_:)), name: .sidebarSmartFeedsVisibilityDidChange, object: nil)
 	}
 
@@ -182,6 +210,10 @@ private extension AppearancePreferencesViewController {
 		appearancePopup?.selectItem(withTag: AppDefaults.userInterfaceColorPalette.rawValue)
 	}
 
+	func updateSelectionColorPopup() {
+		selectionColorPopup?.selectItem(withTag: AppDefaults.selectionColor.rawValue)
+	}
+
 	func updateGrayscaleIconsButton() {
 		grayscaleIconsButton?.state = AppDefaults.grayscaleIcons ? .on : .off
 	}
@@ -192,6 +224,10 @@ private extension AppearancePreferencesViewController {
 
 	func updateSidebarTextSizePopup() {
 		sidebarTextSizePopup?.selectItem(withTag: AppDefaults.sidebarTextSize.rawValue)
+	}
+
+	func updateSidebarBackgroundPopup() {
+		sidebarBackgroundPopup?.selectItem(withTag: AppDefaults.sidebarBackground.rawValue)
 	}
 
 	func updateSmartFeedsButtons() {
@@ -205,17 +241,13 @@ private extension AppearancePreferencesViewController {
 			return
 		}
 		menu.removeAllItems()
-
-		menu.addItem(NSMenuItem(title: ArticleTheme.defaultTheme.name, action: nil, keyEquivalent: ""))
-		menu.addItem(NSMenuItem.separator())
-
-		for themeName in ArticleThemesManager.shared.themeNames {
-			menu.addItem(NSMenuItem(title: themeName, action: nil, keyEquivalent: ""))
+		for menuItem in ArticleThemesManager.shared.makeArticleThemeMenuItems() {
+			menu.addItem(menuItem)
 		}
 
-		articleThemePopup.selectItem(withTitle: ArticleThemesManager.shared.currentThemeName)
+		articleThemePopup.selectItem(at: articleThemePopup.indexOfItem(withRepresentedObject: ArticleThemesManager.shared.currentThemeName))
 		if articleThemePopup.indexOfSelectedItem == -1 {
-			articleThemePopup.selectItem(withTitle: ArticleTheme.defaultTheme.name)
+			articleThemePopup.selectItem(at: articleThemePopup.indexOfItem(withRepresentedObject: AppDefaults.defaultThemeName))
 		}
 	}
 }

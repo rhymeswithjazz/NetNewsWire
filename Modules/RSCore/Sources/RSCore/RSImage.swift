@@ -26,65 +26,6 @@ private let RSImageLogger = Logger(subsystem: Logger.nnwSubsystem, category: "RS
 
 public extension RSImage {
 
-	/// Create a colored image from the source image using a specified color.
-	///
-	/// - Parameter color: The color with which to fill the mask image.
-	/// - Returns: A new masked image.
-	func maskWithColor(color: CGColor) -> RSImage? {
-
-		#if os(macOS)
-		guard let maskImage = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-		#else
-		guard let maskImage = cgImage else { return nil }
-		#endif
-
-		let width = size.width
-		let height = size.height
-		let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-
-		let colorSpace = CGColorSpaceCreateDeviceRGB()
-		let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
-		let context = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo.rawValue)!
-
-		context.clip(to: bounds, mask: maskImage)
-		context.setFillColor(color)
-		context.fill(bounds)
-
-		if let cgImage = context.makeImage() {
-			#if os(macOS)
-			let coloredImage = RSImage(cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
-			#else
-			let coloredImage = RSImage(cgImage: cgImage)
-			#endif
-			return coloredImage
-		} else {
-			return nil
-		}
-
-	}
-
-	#if os(iOS)
-	/// Tint an image.
-	///
-	/// - Parameter color: The color to use to tint the image.
-	/// - Returns: The tinted image.
-	@MainActor func tinted(color: UIColor) -> UIImage? {
-		let image = withRenderingMode(.alwaysTemplate)
-		let imageView = UIImageView(image: image)
-		imageView.tintColor = color
-
-		UIGraphicsBeginImageContextWithOptions(image.size, false, 0.0)
-		if let context = UIGraphicsGetCurrentContext() {
-			imageView.layer.render(in: context)
-			let tintedImage = UIGraphicsGetImageFromCurrentImageContext()
-			UIGraphicsEndImageContext()
-			return tintedImage
-		} else {
-			return self
-		}
-	}
-	#endif
-
 #if os(macOS)
 	/// Returns data as PNG. May be nil in some circumstances.
 	func pngData() -> Data? {
@@ -152,8 +93,8 @@ public extension RSImage {
 		guard let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, largestFrame.index, options as CFDictionary) else {
 			return image
 		}
-		// Same size in points as NSImage(data:), which reads it from the image’s resolution.
-		return NSImage(cgImage: cgImage, size: image.size)
+		// One point per pixel. NSImage(data:) uses the file’s dpi, so a 72 x 72 image at 288 dpi would be 18 x 18.
+		return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
 #else
 		guard let image = UIImage(data: data) else {
 			return nil

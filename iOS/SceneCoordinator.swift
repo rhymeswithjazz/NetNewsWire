@@ -81,7 +81,15 @@ struct SidebarItemNode: Hashable, Sendable {
 	// Which Containers used to be expanded. Reset by rebuilding the sidebar.
 	private var lastExpandedContainers = Set<ContainerIdentifier>()
 
-	private let hidingReadArticlesState = HidingReadArticlesState()
+	/// Kept to tell which places changed.
+	private var placesHidingReadArticles = AppDefaults.placesHidingReadArticles {
+		didSet {
+			let changedPlaces = placesHidingReadArticles.symmetricDifference(oldValue)
+			if !changedPlaces.isEmpty {
+				hideReadArticlesSettingDidChange(in: changedPlaces)
+			}
+		}
+	}
 
 	private(set) var preSearchTimelineFeed: SidebarItem?
 	private var lastSearchString = ""
@@ -89,6 +97,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	private(set) var isSearching: Bool = false
 	private var savedSearchArticles: ArticleArray?
 	private var savedSearchArticleIDs: Set<String>?
+	/// True when Hide Read Articles changed for the timeline that comes back when searching ends.
+	private var needsRefreshAfterSearching = false
 	private var isRestoringState = false
 
 	var isTimelineViewControllerPending = false
@@ -138,10 +148,12 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	var isReadArticlesFiltered: Bool {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
-			return false
-		}
-		return hidingReadArticlesState.isHidingReadArticles(for: sidebarItemID)
+		timelineFeed?.hidesReadArticles(placesHidingReadArticles: AppDefaults.placesHidingReadArticles) ?? false
+	}
+
+	/// The place that Hide Read Articles applies to now.
+	var hideReadArticlesPlace: HideReadArticlesPlace? {
+		timelineFeed?.hideReadArticlesPlace
 	}
 
 	var timelineDefaultReadFilterType: ReadFilterType {
@@ -270,6 +282,9 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
+	/// False from when the timeline is emptied for a new fetch until that fetch, or a later one, finishes.
+	private(set) var didFetchTimelineArticles = false
+
 	private(set) var articles = ArticleArray() {
 		didSet {
 			articleDictionaryNeedsUpdate = true
@@ -289,7 +304,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let article = currentArticle else {
 			return nil
 		}
-		return articles.firstIndex(of: article)
+		return articles.row(for: article)
 	}
 
 	var isTimelineUnreadAvailable: Bool {
@@ -398,6 +413,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedIconsDisplayDidChange(_:)), name: .timelineFeedIconsDisplayDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSidebarSmartFeedsVisibilityDidChange(_:)), name: .sidebarSmartFeedsVisibilityDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleHideReadArticlesDidChange(_:)), name: .hideReadArticlesDidChange, object: nil)
 
 		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
@@ -422,8 +438,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		} else {
 			expandedContainers = stateInfo.expandedContainers
 		}
-
-		hidingReadArticlesState.copy(from: stateInfo)
 
 		// Ensure the view is loaded so dataSource is initialized before rebuilding
 		_ = mainFeedCollectionViewController.view
@@ -565,14 +579,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	@objc func statusesDidChange(_ note: Notification) {
 		updateUnreadCount()
 
-		if isTimelineStarredFeed, let account = note.object as? Account, let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String>, let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool {
-			if starred {
-				queueFetchAndMergeArticles()
-			} else {
-				// An unstar from another device isn’t an action here, so the open article stays.
-				let isFromSyncService = note.userInfo?[Account.UserInfoKey.isFromSyncService] as? Bool ?? false
-				removeUnstarredArticles(articleIDs, accountID: account.accountID, keepingCurrentArticle: isFromSyncService || keepsCurrentArticleInTimeline)
-			}
+		if isTimelineStarredFeed, let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool, starred {
+			queueFetchAndMergeArticles()
 		}
 	}
 
@@ -722,6 +730,10 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	/// Clears the selection when the selected smart feed is hidden, the same as on Mac.
+	@objc func handleHideReadArticlesDidChange(_ notification: Notification) {
+		placesHidingReadArticles = AppDefaults.placesHidingReadArticles
+	}
+
 	@objc func handleSidebarSmartFeedsVisibilityDidChange(_ notification: Notification) {
 		rebuildBackingStores(completion: {
 			guard let timelineFeed = self.timelineFeed, let sidebarItemID = timelineFeed.sidebarItemID, SmartFeedsController.shared.find(by: sidebarItemID) != nil, !SmartFeedsController.shared.isShown(timelineFeed) else {
@@ -846,7 +858,6 @@ struct SidebarItemNode: Hashable, Sendable {
 	// MARK: API
 
 	func didEnterBackground() {
-		hidingReadArticlesState.save()
 		saveExpandedContainers()
 	}
 
@@ -902,28 +913,29 @@ struct SidebarItemNode: Hashable, Sendable {
 			rebuildBackingStores()
 		}
 		if AppDefaults.refreshClearsReadArticles || !conditional {
-			// The cleanup that follows a refresh keeps the open article. Only Clean Up removes it.
-			removeArticlesHiddenByReadFilter(keepingCurrentArticle: conditional || keepsCurrentArticleInTimeline)
+			// Unstarred articles stay in the Starred feed until the user does Clean Up.
+			removeArticlesHiddenByFilters(includingUnstarredArticles: !conditional, keepingCurrentArticle: keepsCurrentArticleInTimeline)
 		}
 	}
 
-	func removeArticlesHiddenByReadFilter(keepingCurrentArticle: Bool) {
-		removeReadArticles(keepingCurrentArticle: keepingCurrentArticle) { _ in true }
+	func removeArticlesHiddenByFilters(includingUnstarredArticles: Bool, keepingCurrentArticle: Bool) {
+		removeArticles(isTimelineEligible: self.isReadArticlesFiltered || self.isTimelineStarredFeed, keepingCurrentArticle: keepingCurrentArticle) { article in
+			if self.isReadArticlesFiltered && article.status.read {
+				return true
+			}
+			return includingUnstarredArticles && self.isTimelineStarredFeed && !article.status.starred
+		}
 	}
 
 	// Marking one feed read shouldn’t make another feed’s already-read rows disappear.
 	func removeArticlesHiddenByReadFilter(among articleKeys: Set<ArticleIdentityKey>, keepingCurrentArticle: Bool) {
-		removeReadArticles(keepingCurrentArticle: keepingCurrentArticle) { articleKeys.contains(ArticleIdentityKey($0)) }
-	}
-
-	func removeUnstarredArticles(_ articleIDs: Set<String>, accountID: String, keepingCurrentArticle: Bool) {
-		removeArticles(isTimelineEligible: self.isTimelineStarredFeed, keepingCurrentArticle: keepingCurrentArticle) { article in
-			!article.status.starred && article.accountID == accountID && articleIDs.contains(article.articleID)
+		removeArticles(isTimelineEligible: self.isReadArticlesFiltered, keepingCurrentArticle: keepingCurrentArticle) { article in
+			article.status.read && articleKeys.contains(ArticleIdentityKey(article))
 		}
 	}
 
-	// Cleanup dropped these articles, so fetching is the only way to get the rows back.
-	// The article that was open comes back open, unless the user has since opened another.
+	// Cleanup dropped the marked articles, so fetching is the only way to get the rows back.
+	// The article that was open comes back open, unless another is open now.
 	// If a newer fetch supersedes this one, its completion doesn’t run, and the article stays closed.
 	func restoreArticlesToTimeline(selecting articleToSelect: Article?, sidebarItemID markedSidebarItemID: SidebarItemIdentifier?) {
 		guard isReadArticlesFiltered else {
@@ -945,13 +957,7 @@ struct SidebarItemNode: Hashable, Sendable {
 				return
 			}
 			// Restoring isn’t the user opening the article, so it doesn’t mark it read.
-			self.selectArticle(article, markingRead: false)
-		}
-	}
-
-	private func removeReadArticles(keepingCurrentArticle: Bool, where isEligible: @escaping (Article) -> Bool) {
-		removeArticles(isTimelineEligible: self.isReadArticlesFiltered, keepingCurrentArticle: keepingCurrentArticle) { article in
-			article.status.read && isEligible(article)
+			self.selectArticle(article, markingRead: false, changingColumns: false)
 		}
 	}
 
@@ -965,25 +971,34 @@ struct SidebarItemNode: Hashable, Sendable {
 				return
 			}
 
-			let removesCurrentArticle = !keepingCurrentArticle && self.articles.contains { shouldRemove($0) && self.isCurrentArticle($0) }
 			let remainingArticles = self.articles.filter { article in
 				!shouldRemove(article) || (keepingCurrentArticle && self.isCurrentArticle(article))
 			}
 			guard remainingArticles.count != self.articles.count else {
 				return
 			}
+			let oldArticles = self.articles
 			self.replaceArticles(with: remainingArticles, animated: true)
-			if removesCurrentArticle {
-				// The timeline is already showing, so the columns stay as they are.
-				self.selectArticle(nil, changingColumns: false)
+			if oldArticles.contains(where: self.isCurrentArticle), !self.articles.contains(where: self.isCurrentArticle) {
+				self.selectArticleAfterRemovingCurrentArticle(from: oldArticles)
 			}
 		}
 	}
 
-	/// When only the article view is showing — iPhone layout, or full-screen on iPad — the article stays open, and in the timeline.
-	/// During navigation, deselecting would collide with the push that’s underway.
+	/// Selects the next article, so the user keeps a place in the list. The timeline is already showing, so the columns stay as they are.
+	private func selectArticleAfterRemovingCurrentArticle(from oldArticles: ArticleArray) {
+		guard let currentArticle else {
+			return
+		}
+		// In a collapsed layout, selecting would push the article view over the timeline.
+		let nextArticle = isRootSplitCollapsed ? nil : oldArticles.nextArticle(afterRemoved: [ArticleIdentityKey(currentArticle)], in: articles)
+		selectArticle(nextArticle, changingColumns: false)
+	}
+
+	/// When only the article view is showing — iPhone layout, or full-screen on iPad — the article stays open, and in the timeline, whatever the setting.
+	/// During navigation, changing the selection would collide with the push that’s underway.
 	private var keepsCurrentArticleInTimeline: Bool {
-		if isNavigationDisabled {
+		if AppDefaults.timelineKeepSelectedArticles || isNavigationDisabled {
 			return true
 		}
 		if !isRootSplitCollapsed {
@@ -1013,19 +1028,25 @@ struct SidebarItemNode: Hashable, Sendable {
 		mainFeedCollectionViewController?.updateUI()
 	}
 
-	func shouldShowFilterButton() -> Bool {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
-			return false
-		}
-		return hidingReadArticlesState.canToggleHidingReadArticles(for: sidebarItemID)
-	}
-
 	func toggleReadArticlesFilter() {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
+		guard let hideReadArticlesPlace else {
 			return
 		}
-		hidingReadArticlesState.toggleHidingReadArticles(for: sidebarItemID)
-		refreshTimeline(resetScroll: false)
+		AppDefaults.toggleHidesReadArticles(in: hideReadArticlesPlace)
+	}
+
+	private func hideReadArticlesSettingDidChange(in changedPlaces: Set<HideReadArticlesPlace>) {
+		if isSearching, let preSearchPlace = preSearchTimelineFeed?.hideReadArticlesPlace, changedPlaces.contains(preSearchPlace) {
+			needsRefreshAfterSearching = true
+		}
+		if let hideReadArticlesPlace, changedPlaces.contains(hideReadArticlesPlace) {
+			// Behind Settings, selecting the next article would mark an unseen article read.
+			refreshTimeline(resetScroll: false, keepingCurrentArticle: keepsCurrentArticleInTimeline || isSettingsPresented)
+		}
+	}
+
+	private var isSettingsPresented: Bool {
+		rootSplitViewController.presentedViewController is UIHostingController<SettingsView>
 	}
 
 	func nodeFor(sidebarItemID: SidebarItemIdentifier) -> Node? {
@@ -1070,13 +1091,12 @@ struct SidebarItemNode: Hashable, Sendable {
 		return 0
 	}
 
-	func refreshTimeline(resetScroll: Bool) {
-		// Decided once, so a layout change during the fetch can’t split the decision.
-		let keepsCurrentArticle = keepsCurrentArticleInTimeline
+	func refreshTimeline(resetScroll: Bool, keepingCurrentArticle keepsCurrentArticle: Bool) {
+		let oldArticles = articles
 		fetchAndReplaceArticlesAsync(animated: true, emptyFirst: false, keepingCurrentArticle: keepsCurrentArticle) {
 			self.mainTimelineViewController?.reinitializeArticles(resetScroll: resetScroll)
-			if !keepsCurrentArticle, self.currentArticle != nil, !self.articles.contains(where: self.isCurrentArticle) {
-				self.selectArticle(nil, changingColumns: false)
+			if !keepsCurrentArticle, !self.articles.contains(where: self.isCurrentArticle) {
+				self.selectArticleAfterRemovingCurrentArticle(from: oldArticles)
 			}
 		}
 	}
@@ -1297,8 +1317,10 @@ struct SidebarItemNode: Hashable, Sendable {
 			isArticleViewControllerPending = true
 		}
 
-		rootSplitViewController.showColumn(.secondary)
-		mainTimelineViewController?.didPushArticleViewController = true
+		if changingColumns {
+			rootSplitViewController.showColumn(.secondary)
+			mainTimelineViewController?.didPushArticleViewController = true
+		}
 
 		// Mark article as read before navigating to it, so the read status does not flash unread/read on display
 		if markingRead, AppDefaults.markReadBehavior != .manual, let article {
@@ -1344,6 +1366,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func beginSearching() {
 		isSearching = true
+		needsRefreshAfterSearching = false
 		preSearchTimelineFeed = timelineFeed
 		savedSearchArticles = articles
 		savedSearchArticleIDs = Set(articles.map { $0.articleID })
@@ -1358,6 +1381,7 @@ struct SidebarItemNode: Hashable, Sendable {
 			emptyTheTimeline()
 			timelineFeed = oldTimelineFeed
 			mainTimelineViewController?.reinitializeArticles(resetScroll: true)
+			didFetchTimelineArticles = true
 			replaceArticles(with: savedSearchArticles!, animated: true)
 		} else {
 			setTimelineFeed(nil, animated: true)
@@ -1369,6 +1393,10 @@ struct SidebarItemNode: Hashable, Sendable {
 		savedSearchArticleIDs = nil
 		savedSearchArticles = nil
 		selectArticle(nil)
+		if needsRefreshAfterSearching {
+			needsRefreshAfterSearching = false
+			refreshTimeline(resetScroll: false, keepingCurrentArticle: keepsCurrentArticleInTimeline)
+		}
 		mainTimelineViewController?.focus()
 	}
 
@@ -1399,14 +1427,14 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func findPrevArticle(_ article: Article) -> Article? {
-		guard let index = articles.firstIndex(of: article), index > 0 else {
+		guard let index = articles.row(for: article), index > 0 else {
 			return nil
 		}
 		return articles[index - 1]
 	}
 
 	func findNextArticle(_ article: Article) -> Article? {
-		guard let index = articles.firstIndex(of: article), index + 1 != articles.count else {
+		guard let index = articles.row(for: article), index + 1 != articles.count else {
 			return nil
 		}
 		return articles[index + 1]
@@ -1512,9 +1540,9 @@ struct SidebarItemNode: Hashable, Sendable {
 	// The marked articles are in the timeline. Remove them. Undo brings them back.
 	func markAllAsReadInTimeline(_ articlesToMark: [Article], completion: (() -> Void)? = nil) {
 		let articleKeys = articlesToMark.articleIdentityKeys()
-		// Decided once, so removal and undo agree. A kept article is never removed, so there’s nothing to reopen on undo.
+		// Decided once, so removal and undo agree.
 		let keepsCurrentArticle = keepsCurrentArticleInTimeline
-		// An open article that isn’t being marked isn’t removed, so undo has nothing to reopen.
+		// An open article that isn’t removed gives undo nothing to reopen.
 		let markedCurrentArticle: Article? = if let currentArticle, !keepsCurrentArticle, articleKeys.contains(ArticleIdentityKey(currentArticle)) {
 			currentArticle
 		} else {
@@ -1981,12 +2009,10 @@ extension SceneCoordinator: UINavigationControllerDelegate {
 			mainTimelineViewController?.updateArticleSelection(animations: [.scroll, .select, .navigation])
 			activityManager.invalidateReading()
 
-			// Restore any bars hidden by the article controller. Use the sidebar’s navigation
-			// controller: the timeline’s own is nested inside it, and its bar must stay hidden.
+			// Restore any bars hidden by the article controller
 			showStatusBar()
-			let collapsedNavigationController = mainFeedCollectionViewController?.navigationController ?? navigationController
-			collapsedNavigationController.setNavigationBarHidden(false, animated: true)
-			collapsedNavigationController.setToolbarHidden(false, animated: true)
+			navigationController.setNavigationBarHidden(false, animated: true)
+			navigationController.setToolbarHidden(false, animated: true)
 			return
 		}
 	}
@@ -2680,6 +2706,7 @@ private extension SceneCoordinator {
 		// Example: we have the Today feed selected, and the calendar day just changed.
 		cancelPendingAsyncFetches()
 		if emptyFirst {
+			didFetchTimelineArticles = false
 			emptyTheTimeline()
 		} else if keepingCurrentArticle, let article = currentArticle, let account = article.account {
 			// The read filter would otherwise drop the article that’s showing.
@@ -2711,11 +2738,12 @@ private extension SceneCoordinator {
 		cancelPendingAsyncFetches()
 
 		let fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
-		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, hidingReadArticlesState: hidingReadArticlesState, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil) { [weak self] (articles, operation) in
+		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, placesHidingReadArticles: AppDefaults.placesHidingReadArticles, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil) { [weak self] (articles, operation) in
 			precondition(Thread.isMainThread)
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
 				return
 			}
+			strongSelf.didFetchTimelineArticles = true
 			completion(articles)
 		}
 
